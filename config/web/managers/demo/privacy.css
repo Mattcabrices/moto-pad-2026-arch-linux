@@ -1,0 +1,5 @@
+/* This stylesheet is injected only by the isolated, synthetic-data showcase server. */
+body{padding-top:40px!important}.demo-banner{position:fixed;top:0;left:0;right:0;z-index:1000;background:#123d30;color:#fff;text-align:center;padding:9px 12px;font:600 13px/22px system-ui;letter-spacing:.02em}.demo-banner strong{color:#d3f4d9}
+body.demo-redacted :is(#todaySales,#todaySalesSub,#fcMid,#fcSub,#fcBasis,#yNet,#ySub,#yCompare,#month,#monthSub,#monthPace,#monthProj,#monthProjSub,#monthPace,#net,#orders,#avg,#netSub,#ordersSub,.bar-value){filter:blur(9px)!important;user-select:none!important;pointer-events:none!important}
+body.demo-redacted .bar-col{pointer-events:none!important}
+@media(max-width:620px){body{padding-top:58px!important}.demo-banner{font-size:11px;line-height:16px}}

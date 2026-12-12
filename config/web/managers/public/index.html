@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#123d30">
+<title>Command Center · Galla's</title>
+<link rel="icon" href="/assets/gallas-buffalo.png"><link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to dashboard</a>
+<header class="site-header">
+  <a class="brand" href="/" aria-label="Galla's Command Center home"><img src="/assets/gallas-logo.png" alt="Galla's Pizza &amp; Tavern" width="420" height="220"><span>COMMAND CENTER</span></a>
+  <nav aria-label="Main navigation"><a href="/" aria-current="page">Overview</a><a href="/tony">Ask Tony</a></nav>
+  <a class="signout" href="/logout">Sign out</a>
+</header>
+<main id="main" class="dashboard">
+  <div class="page-heading"><h1 id="hello">Welcome</h1><p id="today" class="date-label"></p></div>
+
+  <!-- Morning first: what today looks like, how yesterday went, where the month stands. -->
+  <section class="today-panel" aria-labelledby="day-title">
+    <div class="section-heading"><h2 id="day-title">Today</h2><span class="source-label">Toast net sales · estimate</span></div>
+    <div class="today-grid">
+      <div class="today-forecast">
+        <p class="sub">Sales today</p>
+        <p class="hero-number" id="todaySales">—</p>
+        <p class="sub" id="todaySalesSub">Waiting for Toast</p>
+        <p class="fc-line" id="fcMid">—</p>
+        <p class="sub" id="fcSub">Estimate, not actual sales</p>
+        <p class="sub fc-basis" id="fcBasis"></p>
+      </div>
+      <div class="today-weather">
+        <p class="sub">Weather, 11 AM – 10 PM</p>
+        <p class="weather-line" id="wxLine">—</p>
+        <p class="sub" id="wxRain"></p>
+        <p class="sub fc-basis" id="wxEffect"></p>
+      </div>
+      <div class="today-booked">
+        <p class="sub">Booked ahead for today</p>
+        <p class="weather-line" id="todayBooked">—</p>
+        <p class="sub" id="todayBookedSub">Checking bookings…</p>
+        <p class="sub" id="todayEz"></p>
+      </div>
+    </div>
+    <div class="hours-chart" id="hoursWrap" hidden>
+      <h3 class="chart-title">When to expect it <span class="sub">· share of a usual <span id="hoursDay">day</span>, by hour</span></h3>
+      <div class="bars" id="hoursBars" role="img"></div>
+    </div>
+  </section>
+
+  <section class="yesterday-row" aria-label="Yesterday and this month">
+    <article class="card"><h3 id="yTitle">Yesterday</h3><p class="big" id="yNet">—</p><p class="sub" id="ySub">Waiting for yesterday's close</p><p class="sub" id="yCompare"></p></article>
+    <article class="card"><h3>Month to date</h3><p class="big" id="month">—</p><p class="sub" id="monthSub">Waiting for sales data</p><p class="sub" id="monthPace"></p></article>
+    <article class="card forecast"><h3 id="projTitle">Month-end projection</h3><p class="big" id="monthProj">—</p><p class="sub" id="monthProjSub">Estimate</p></article>
+  </section>
+
+  <section class="month-chart" aria-labelledby="months-title" id="monthsWrap" hidden>
+    <div class="section-heading"><h2 id="months-title">Monthly sales</h2><span class="source-label">Toast net sales · since Aug 2026</span></div>
+    <div class="bars months" id="monthBars" role="img"></div>
+    <p class="sub" id="monthsNote"></p>
+  </section>
+
+  <section aria-labelledby="performance-title">
+    <div class="section-heading"><h2 id="performance-title">Live so far today</h2><p id="notice" class="stamp" role="status">Loading the latest numbers…</p></div>
+    <div class="cards" id="cards">
+      <article class="card"><h3>Net sales</h3><p class="big" id="net">—</p><p class="sub" id="netSub">Waiting for sales data</p></article>
+      <article class="card"><h3>Orders</h3><p class="big" id="orders">—</p><p class="sub" id="ordersSub">Waiting for order data</p></article>
+      <article class="card"><h3>Average order</h3><p class="big" id="avg">—</p><p class="sub">Net sales ÷ orders</p></article>
+    </div>
+  </section>
+
+  <section class="future-panel" aria-labelledby="future-title">
+    <div class="section-heading"><h2 id="future-title">Booked orders</h2><span class="source-label" id="future-range">Today + next 7 days</span></div>
+    <div class="future-metrics">
+      <div><p class="sub">Orders</p><p class="big" id="future-orders">—</p><span class="sub" id="future-orders-note">Scheduled</span></div>
+      <div><p class="sub">Booked value</p><p class="big" id="future-value">—</p><span class="sub" id="future-value-note">Includes tax</span></div>
+      <div><p class="sub">Pending</p><p class="big" id="future-pending">—</p><span class="sub">Awaiting approval</span></div>
+    </div>
+    <p class="notice" id="future-notice" role="status">Checking upcoming bookings…</p>
+    <p class="notice warn" id="ez-notice" role="status" hidden></p>
+    <div id="future-order-list" class="order-list"></div>
+    <p id="future-empty" class="sub" hidden>No scheduled orders found for these dates.</p>
+    <details id="future-details" hidden><summary>Daily totals</summary><div class="table-wrap"><table><thead><tr><th scope="col">Business day</th><th scope="col">Orders</th><th scope="col">Booked value</th><th scope="col">Pending</th></tr></thead><tbody id="future-days"></tbody></table></div></details>
+    <p class="future-footnote">Totals include tax, not voluntary tips. Today shows only orders placed before today (not walk-ins or same-day online orders). Some bookings may be missing. Orders tagged ezCater come from ezCater and are not in the counts above, since they may also be entered in Toast.</p>
+  </section>
+
+  <section class="events-panel" aria-labelledby="events-title">
+    <div class="section-heading"><h2 id="events-title">Upcoming events</h2><span class="source-label">Galla's sheet</span></div>
+    <p class="notice" id="events-notice" role="status">Loading events…</p>
+    <div class="events-layout">
+      <div id="events-list" class="events-list"></div>
+      <div class="calendar" aria-labelledby="cal-title">
+        <div class="cal-head"><button type="button" id="cal-prev" class="cal-nav" aria-label="Previous month">‹</button><h3 id="cal-title" aria-live="polite"></h3><button type="button" id="cal-next" class="cal-nav" aria-label="Next month">›</button></div>
+        <div class="cal-grid cal-weekdays" aria-hidden="true"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
+        <div class="cal-grid" id="cal-days"></div>
+        <div id="cal-detail" class="cal-detail" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="ahead" class="data-panel" hidden><h2>Forecasts</h2><p class="sub">Estimates, not guarantees.</p><div class="table-wrap"><table><thead><tr><th scope="col">Day</th><th scope="col">What</th><th scope="col">Estimate</th><th scope="col">Range</th></tr></thead><tbody id="fc"></tbody></table></div></section>
+
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <h2 id="hero-title">Got a question? Ask Tony.</h2>
+      <p>Sales, the menu, a customer's order. Tony can look it up.</p>
+      <a class="button light" href="/tony">Ask Tony</a>
+      <div class="hero-links"><a href="/tony?topic=sales">How are sales today?</a><a href="/tony?topic=week">What sold best last week?</a><a href="/tony?topic=menu">What's on the menu?</a></div>
+    </div>
+    <div class="hero-photo" role="img" aria-label="Pizza and Italian dishes at Galla's"></div>
+  </section>
+
+  <footer><span>Galla's Pizza &amp; Tavern</span><a href="https://www.gallaspizza.com/" target="_blank" rel="noopener">gallaspizza.com</a></footer>
+</main>
+<script src="/morning.js"></script><script src="/app.js"></script><script src="/upcoming.js"></script><script src="/events.js"></script><script src="/ezcater.js"></script>
+</body>
+</html>

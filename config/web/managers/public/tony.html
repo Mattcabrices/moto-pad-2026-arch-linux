@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#123d30">
+<title>Ask Tony · Galla's</title>
+<link rel="icon" href="/assets/gallas-buffalo.png"><link rel="stylesheet" href="/style.css">
+</head>
+<body class="chat">
+<a class="skip" href="#main">Skip to conversation</a>
+<header class="site-header">
+  <a class="brand" href="/" aria-label="Galla's Command Center home"><img src="/assets/gallas-logo.png" alt="Galla's Pizza &amp; Tavern" width="420" height="220"><span>COMMAND CENTER</span></a>
+  <nav aria-label="Main navigation"><a href="/">Overview</a><a href="/tony" aria-current="page">Ask Tony</a></nav>
+  <a class="signout" href="/logout">Sign out</a>
+</header>
+<main id="main" class="chat-layout">
+  <h1 class="sr-only">Ask Tony</h1>
+  <section class="conversation" aria-label="Conversation with Tony">
+    <div class="chat-scroll" id="scroll">
+      <div id="welcome" class="chat-welcome"><img src="/assets/gallas-buffalo.png" alt=""><h2>What can I help with?</h2><p>Sales, the menu, or a customer's order. Ask in your own words.</p></div>
+      <div id="log" role="log" aria-live="polite" aria-label="Messages"></div>
+    </div>
+    <div id="chips"><button type="button">How are sales today?</button><button type="button">What sold best last week?</button><button type="button">What's on the menu?</button></div>
+    <form id="form"><label class="sr-only" for="q">Your question</label><textarea id="q" rows="1" maxlength="2000" placeholder="Ask Tony a question…" required></textarea><button id="send" class="button green" type="submit">Send</button></form>
+    <p class="privacy-note">Please don't enter personal details. Double-check important numbers.</p>
+  </section>
+</main>
+<script src="/tony.js"></script>
+</body>
+</html>

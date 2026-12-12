@@ -1,0 +1,8 @@
+# Runtime state and credentials are never part of the public example.
+data/
+.env
+.env.*
+*.key
+*.pem
+*.tar.gz
+*.log

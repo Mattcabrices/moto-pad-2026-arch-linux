@@ -14,3 +14,17 @@ __pycache__/
 # Working log for agents/sessions: kept on this PC only, never published.
 HANDOFF.md
 local-notes/
+
+# Credentials and runtime records must never be published.
+.env
+.env.*
+*.key
+*.pem
+*.sqlite
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+*.db-wal
+*.db-shm
+*.log

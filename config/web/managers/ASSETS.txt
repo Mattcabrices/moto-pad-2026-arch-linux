@@ -1,0 +1,5 @@
+Brand assets downloaded from https://www.gallaspizza.com/ on 2026-11-24.
+Logo: https://popmenucloud.com/hclywpad/8d5bb410-3cb3-40df-8571-5d7ecbcefcf9.png
+Buffalo: https://popmenucloud.com/hclywpad/eff1b3fb-9fae-4550-beb0-5fb4657c4f65.png
+Food photo: https://popmenucloud.com/hclywpad/1f553942-c4bc-4499-b833-62ac497a6aa1.jpg
+Used for the Galla's managers' site at the user's request. Assets are served locally; no third-party image requests on the managers' pages.

@@ -25,6 +25,14 @@ Bootloader unlock (a prerequisite): [moto-pad-2026-xt2575-4-unlock](https://gith
 | Extras | Screen off with the power button (hold 4 s to power off) and after 5 minutes idle (`config/screen/`). On-screen keyboard (squeekboard) in the GPU desktop, Xwayland for X11 apps, Claude Code. Arch boot logo (`config/logo/`) |
 | Not working | Camera, modem. Hardware video decoding for HEVC in Chromium, and for VP9/AV1 in Firefox |
 
+## Restaurant dashboard hosted on the tablet
+
+The tablet also hosts a Galla's manager dashboard with sales and forecasts, scheduled order details, catering bookings, an events calendar, and a separate Ask Tony chat.
+
+[Website source, synthetic demo, and screenshot gallery](config/web/managers/README.md). The public package excludes credentials, production records, and the private backend. All screenshot data is invented, and sales figures are blurred.
+
+![Manager dashboard with sales figures blurred](config/web/managers/screenshots/01-morning.jpg)
+
 ## How it works (short version)
 
 - **Kernel:** AOSP `kernel/common` rebuilt with Arch-friendly options (`kernel/arch-fragment.config`) while keeping
