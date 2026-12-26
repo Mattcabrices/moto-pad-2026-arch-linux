@@ -86,6 +86,6 @@ for r in $RUNS; do L=$D/$r.log; echo "-- $r (kernel, processors, frame mode, har
 	[ "$(grep -ac 'v4l2-test: finished, .* 0 failed' $L)" = 3 ] && grep -aq 'finished, 19 passed' $L && grep -aq 'driver mistakes 0, stops 0' $L && grep -aq 'after a hang: driver mistakes 0, stops 1, leaked N' $L || f=1
 	grep -aq 'test: buffers not given back: 0' $L && grep -aq 'hang, buffers not given back: 0' $L && grep -aq 'leaked Y' $L && grep -aq 'were kept' $L && grep -aq 'unload: ok' $L || f=1
 	case $r in *-1) grep -aq 'refused: firmware does not start' $L && grep -aq 'interrupts: 5' $L && [ "$(sed -n 's/.*idle stops: //p' $L)" -ge $([ $k = check ] && echo 5 || echo 2) ] || f=1 ;; esac
-	case $r in tablet*-1) grep -aq 'sleep refused: a video' $L && grep -aq 'slept with the firmware idle' $L && grep -aq 'naps 2, driver mistakes 0' $L && [ "$(grep -ac 'after sleep: a video' $L)" = 2 ] || f=1 ;; esac
+	case $r in tablet*-1) grep -aq 'sleep refused: a video' $L && grep -aq 'slept with the firmware idle' $L && grep -aq 'naps 0, driver mistakes 0' $L && [ "$(grep -ac 'after sleep: a video' $L)" = 2 ] || f=1 ;; esac
 	[ $f = 0 ] && echo "PASS $r" || { echo "FAIL $r, see $L"; R=1; }; done
 [ $R = 0 ] && echo "ALL PASS"; exit $R

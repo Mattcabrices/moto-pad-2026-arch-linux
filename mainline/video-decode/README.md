@@ -25,15 +25,16 @@ Decoder thread in Firefox, percent of one CPU core, hardware / software: H.264 1
 - **No AV1, no 4K, no 10 bit.** The firmware does not offer them. Motorola's own Android has the same limits: its AV1 is a software decoder.
 - **Encoding and protected video** are not implemented.
 - **The kernel needs a patch**, so a new boot image: `iommu/`. The driver checks and refuses to start without it.
-- **Sleep:** the tablet cannot sleep while a video is open. With none open, the firmware stops after 3 seconds and does not stand in the way. Deep sleep itself
-  has only been tried in an emulator with this driver, not on the tablet.
+- **Sleep:** the tablet cannot sleep while a video is open. With none open, the firmware stops after 3 seconds and the tablet can sleep: three times 20 to 60 seconds
+  of real sleep (s2idle), and the video was still exact after each. Once the driver has been loaded, the co-processor's power stays on during sleep, until the next
+  restart: switched off, its firmware does not start again. What that costs in battery has not been measured. Longer sleep is not tested.
 - **Not loaded at boot.** Load it by hand. It takes 276 MiB of memory while loaded (`frames_mb=` changes the largest part, 192).
 - Not tested: hours of continuous use, 1440p60, other variants of the tablet.
 - The decoder runs at its lowest clock, 218 MHz.
 
 ## Build and load
 
-1. Apply `iommu/0001-*.patch` to the port's kernel (made for `96ac02f92f0c`), build the images as the port describes, and flash them. Keep your old images:
+1. Apply `iommu/0001-*.patch` to the port's kernel (made for, and running on, `96ac02f92f0c`, Linux 7.4), build the images as the port describes, and flash them. Keep your old images:
    they are the way back.
 2. On the PC: `./build.sh KERNEL_SOURCE KERNEL_BUILD OUT`, then copy `OUT/modules` to the tablet.
 3. On the tablet, as root: `./load.sh check`, then `./load.sh`. `./load.sh off` unloads it.

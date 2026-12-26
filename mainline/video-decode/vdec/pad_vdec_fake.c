@@ -16,7 +16,6 @@
 #include <linux/pm_domain.h>
 #include <linux/random.h>
 #include <linux/slab.h>
-#include <linux/suspend.h>
 #include <linux/videodev2.h>
 #include <linux/workqueue.h>
 #include <dt-bindings/clock/mediatek,mt6835-clock.h>
@@ -34,7 +33,7 @@ static bool noready;		/* hw: the firmware does not start */
 module_param(noready, bool, 0444);
 static bool nostop;
 module_param(nostop, bool, 0444);
-static int deaths, bad, sessions, rests, naps;	/* bad: things the driver must never do. rests: stops without a session. naps: power lost asleep */
+static int deaths, bad, sessions, rests, naps;	/* bad: things the driver must never do. rests: stops without a session. naps: power lost */
 module_param(deaths, int, 0444);
 module_param(bad, int, 0444);
 module_param(sessions, int, 0444);
@@ -700,9 +699,7 @@ static int pd_on(struct generic_pm_domain *d) { m.power = true; return 0; }
 
 static int vcp_off(struct generic_pm_domain *d)
 {
-	if (pm_suspend_target_state == PM_SUSPEND_ON || (m.core0[VCP_RSTN / 4] & 1))
-		oops("co-processor power switched off");
-	m.dapc = false;
+	oops("co-processor power switched off: its firmware never starts again");
 	naps++;
 	return 0;
 }

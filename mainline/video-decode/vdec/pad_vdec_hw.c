@@ -368,6 +368,8 @@ static int attach(struct device *dev, struct hw_node *n, u32 domain)
 /*
  * The co-processor's own domain is on since the bootloader, but only because nobody has switched it off yet. Hold it, for good: with it off,
  * the next look at a register of the co-processor would hang the tablet. So this device outlives the driver, and is found again next time.
+ * It stays on while the tablet sleeps, too: that is what "syscore" does here. Once switched off and on again, the firmware's loader hangs at its
+ * first read from memory, and only a restart helps (tried on the tablet, 2026-12-26).
  */
 static int hold_vcp_power(struct hw_node *n)
 {
@@ -377,6 +379,7 @@ static int hold_vcp_power(struct hw_node *n)
 	int ret;
 
 	if (dev) {
+		dev_pm_syscore_device(dev, true);
 		put_device(dev);
 		return 0;
 	}
@@ -388,6 +391,7 @@ static int hold_vcp_power(struct hw_node *n)
 		platform_device_unregister(pdev);
 		return ret;
 	}
+	dev_pm_syscore_device(&pdev->dev, true);
 	pm_runtime_enable(&pdev->dev);
 	ret = pm_runtime_resume_and_get(&pdev->dev);
 	if (ret)

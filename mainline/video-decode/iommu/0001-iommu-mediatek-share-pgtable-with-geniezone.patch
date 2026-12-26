@@ -7,8 +7,8 @@ every map and unmap, and never for the range that holds the co-processor's
 firmware. The alias and the driver change must go together: with the alias
 alone nothing keeps the copy current and the display loses its buffers.
 
-Applies to jimmielin/linux 96ac02f92f0c (Linux 7.4). Running on one XT2575-4
-since 2026-12-26, there on the older c8b79ba0405e (7.4-rc1).
+For jimmielin/linux 96ac02f92f0c (Linux 7.4). Running on one XT2575-4 since
+2026-12-26.
 ---
 diff --git a/arch/arm64/boot/dts/mediatek/mt6835.dtsi b/arch/arm64/boot/dts/mediatek/mt6835.dtsi
 index 45a891aef..ce2bbf534 100644
