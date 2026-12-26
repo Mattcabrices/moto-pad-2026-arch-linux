@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Moto Pad (archpad): LD_PRELOAD shim that makes the MediaTek V4L2 video decoder (mtk-vcodec-dec, VCP firmware)
 // usable by standard stateful-decoder clients (FFmpeg *_v4l2m2m, so mpv --hwdec=v4l2m2m-copy).
 //
@@ -13,11 +14,14 @@
 // linear copy that is filled (untiled) from the hardware buffer when the client dequeues it.
 // Frames are handed out in timestamp order with the full timestamps restored. Everything else (events, drain, poll)
 // goes straight to the driver. Other devices are untouched.
+// On the mainline kernel the decoder is our own driver, pad-vdec (mainline/video-decode/vdec): of the list above only
+// 2 and the frame order in 4 apply there. Its MMAP bitstream queue is left alone, and frames stay in its own MMAP
+// buffers instead of dma-heap ones.
 // Build: gcc -O2 -shared -fPIC -o libmtk-v4l2-shim.so mtk-v4l2-shim.c -ldl -lpthread
 // Use:   LD_PRELOAD=/usr/local/lib/libmtk-v4l2-shim.so mpv --hwdec=v4l2m2m-copy video.mp4
 // Env:   MTK_V4L2_SHIM_DEBUG=1 logs to stderr; MTK_V4L2_SHIM_HEAP picks the dma-heap (default /dev/dma_heap/system).
 //        MTK_V4L2_SHIM_FORMAT=i420 reports frames as planar YUV420 (I420) instead of NV12 (Firefox needs planar).
-//        MTK_V4L2_SHIM_THREADS=n untiles each frame on n threads (default 2).
+//        MTK_V4L2_SHIM_THREADS=n untiles each frame on n threads (default 2; 1 with pad-vdec, where 2 are slower).
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <dlfcn.h>
@@ -28,6 +32,7 @@
 #include <linux/videodev2.h>
 #include <poll.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -59,6 +64,7 @@ static pthread_mutex_t lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
 static int dbg = -1;
 static dev_t dec_rdev;
 static int dec_rdev_known;
+static int pad;   /* the decoder is pad-vdec (mainline), not mtk-vcodec-dec */
 
 /* q = 0: OUTPUT (bitstream), q = 1: CAPTURE (frames). */
 /* client: the client's view of the buffer (MMAP queues: a mapping we fill; DMABUF CAPTURE queues: its own dma-buf,
@@ -111,7 +117,9 @@ static void find_decoder(void)
 		if (!f) continue;
 		if (!fgets(name, sizeof name, f)) name[0] = 0;
 		fclose(f);
-		if (strncmp(name, "mtk-vcodec-dec", 14)) continue;
+		int is_pad = !strncmp(name, "pad-vdec", 8);
+		if (!is_pad && strncmp(name, "mtk-vcodec-dec", 14)) continue;
+		pad = is_pad;
 		snprintf(p, sizeof p, "/sys/class/video4linux/%s/dev", e->d_name);
 		f = fopen(p, "re");
 		if (!f) continue;
@@ -181,7 +189,7 @@ static uint32_t pf_to_client(uint32_t pf) { return pf == FMT_M21S ? client_yuv()
 static uint32_t pf_to_driver(int q, uint32_t pf)
 {
 	if (q == 1 && pf == client_yuv()) return FMT_M21S;
-	if (q == 0 && pf == V4L2_PIX_FMT_HEVC) return FMT_H265;
+	if (q == 0 && pf == V4L2_PIX_FMT_HEVC && !pad) return FMT_H265;
 	return pf;
 }
 
@@ -215,7 +223,18 @@ static void detile_rows(const uint8_t *src, uint8_t *dst, uint32_t w, uint32_t t
 		for (uint32_t tx = 0; tx < tiles_x; tx++) {
 			const uint8_t *t = trow + tx * tile;          /* read each tile sequentially */
 			uint8_t *d = drow + tx * 16;
+#ifdef __aarch64__
+			/* 64 bytes at a time: pad-vdec's buffers are not in the CPU's caches, small reads there are slow */
+			for (uint32_t r = 0; r < th; r += 4) {
+				uint8x16x4_t v = vld1q_u8_x4(t + r * 16);
+				vst1q_u8(d + (size_t)r * ds, v.val[0]);
+				vst1q_u8(d + (size_t)(r + 1) * ds, v.val[1]);
+				vst1q_u8(d + (size_t)(r + 2) * ds, v.val[2]);
+				vst1q_u8(d + (size_t)(r + 3) * ds, v.val[3]);
+			}
+#else
 			for (uint32_t r = 0; r < th; r++) memcpy(d + (size_t)r * ds, t + r * 16, 16);
+#endif
 		}
 	}
 }
@@ -289,7 +308,7 @@ static void *untile_part(void *arg)
 static int untile_threads(void)
 {
 	static int n;
-	if (!n) { const char *s = getenv("MTK_V4L2_SHIM_THREADS"); n = s ? atoi(s) : 2; if (n < 1) n = 1; if (n > 8) n = 8; }
+	if (!n) { const char *s = getenv("MTK_V4L2_SHIM_THREADS"); n = s ? atoi(s) : pad ? 1 : 2; if (n < 1) n = 1; if (n > 8) n = 8; }
 	return n;
 }
 
@@ -383,7 +402,7 @@ static void __attribute__((constructor)) preload_setup(void)
 	pthread_mutex_lock(&lock);
 	find_decoder();
 	pthread_mutex_unlock(&lock);
-	if (!dec_rdev) return;   /* no MediaTek decoder here: nothing to do */
+	if (!dec_rdev || pad) return;   /* no MediaTek decoder here, or one with its own buffers: no heap needed */
 	const char *h = getenv("MTK_V4L2_SHIM_HEAP");
 	heap_fd = open(h ? h : "/dev/dma_heap/system", O_RDONLY | O_CLOEXEC);
 }
@@ -406,8 +425,86 @@ static size_t plane_size(int fd, uint32_t type)
 	return sz;
 }
 
+/* MTK_V4L2_SHIM_CPUS=6-7: keep the program on these cores while frames are decoded in hardware. Its threads then do
+ * short bursts only, for which the kernel picks too low a clock on the small cores (1080p60 dropped half its frames). */
+static int self_pin;
+static void pin_self(void)
+{
+	static __thread int done;
+	unsigned a, z;
+	const char *s;
+	cpu_set_t set;
+	if (done == self_pin) return;
+	done = self_pin;
+	if (!(s = getenv("MTK_V4L2_SHIM_CPUS")) || sscanf(s, "%u-%u", &a, &z) != 2 || a > z || z >= CPU_SETSIZE) return;
+	if (!self_pin) { a = 0; z = sysconf(_SC_NPROCESSORS_CONF) - 1; }
+	CPU_ZERO(&set);
+	for (unsigned i = a; i <= z; i++) CPU_SET(i, &set);
+	int e = errno;
+	if (sched_setaffinity(0, sizeof set, &set)) logf_("cannot choose cores: %s", strerror(errno));
+	else logf_("thread on cores %u-%u", a, z);
+	errno = e;
+}
+
+static void pin_threads(int on)
+{
+	static int pinned;
+	unsigned a, z;
+	const char *s = getenv("MTK_V4L2_SHIM_CPUS");
+	cpu_set_t set;
+	DIR *d;
+	struct dirent *e;
+	if (!s || sscanf(s, "%u-%u", &a, &z) != 2 || a > z || z >= CPU_SETSIZE || pinned == on) return;
+	CPU_ZERO(&set);
+	if (!on) { a = 0; z = sysconf(_SC_NPROCESSORS_CONF) - 1; }
+	for (unsigned i = a; i <= z; i++) CPU_SET(i, &set);
+	if (!(d = opendir("/proc/self/task"))) {
+		/* Firefox's sandbox: no list of threads, but the one that decodes comes by here for every frame (dqbuf) */
+		self_pin = on;
+		pinned = on;
+		return;
+	}
+	while ((e = readdir(d))) if (e->d_name[0] != '.') sched_setaffinity(atoi(e->d_name), sizeof set, &set);
+	closedir(d);
+	pinned = on;
+}
+
+/* pad-vdec: the frames stay in the driver's MMAP buffers; map them here, the client gets untiled copies. */
+static int pad_reqbufs(struct ctx *c, int fd, struct v4l2_requestbuffers *rb)
+{
+	struct squeue *q = &c->q[1];
+	if (rb->memory != V4L2_MEMORY_MMAP || !mplane(rb->type)) { errno = EINVAL; return -1; }
+	free_queue(q);   /* first: the driver's frame memory is only free again once it is unmapped */
+	if (rb->count > MAXBUF) rb->count = MAXBUF;
+	int ret = real_ioctl(fd, VIDIOC_REQBUFS, rb);
+	if (ret || !rb->count) return ret;
+	for (unsigned i = 0; i < rb->count; i++) {
+		struct v4l2_plane p[VIDEO_MAX_PLANES] = { 0 };
+		struct v4l2_buffer b = { .type = rb->type, .memory = V4L2_MEMORY_MMAP, .index = i, .m.planes = p, .length = VIDEO_MAX_PLANES };
+		void *m = real_ioctl(fd, VIDIOC_QUERYBUF, &b) ? MAP_FAILED
+			: real_mmap(NULL, p[0].length, PROT_READ | PROT_WRITE, MAP_SHARED, fd, p[0].m.mem_offset);
+		if (m == MAP_FAILED) {
+			struct v4l2_requestbuffers none = { .type = rb->type, .memory = V4L2_MEMORY_MMAP };
+			logf_("cannot map frame buffer %u: %s", i, strerror(errno));
+			free_queue(q);
+			real_ioctl(fd, VIDIOC_REQBUFS, &none);
+			errno = ENOMEM;
+			return -1;
+		}
+		q->b[i].dfd = -1; q->b[i].size = p[0].length; q->b[i].map = m;
+		q->n = i + 1;
+	}
+	q->faked = 1;
+	struct v4l2_control ctl = { .id = V4L2_CID_MIN_BUFFERS_FOR_CAPTURE };
+	c->cap_min = real_ioctl(fd, VIDIOC_G_CTRL, &ctl) == 0 ? ctl.value : 0;
+	pin_threads(1);
+	logf_("CAPTURE: %u buffers of %zu bytes, driver keeps %d", rb->count, q->b[0].size, c->cap_min);
+	return 0;
+}
+
 static int do_reqbufs(struct ctx *c, int fd, struct v4l2_requestbuffers *rb)
 {
+	if (pad) return qidx(rb->type) == 1 ? pad_reqbufs(c, fd, rb) : real_ioctl(fd, VIDIOC_REQBUFS, rb);
 	int qi = qidx(rb->type);
 	struct squeue *q = &c->q[qi];
 	/* MMAP queues, and DMABUF CAPTURE queues (the client's dma-bufs get untiled frames written into them). */
@@ -469,6 +566,7 @@ static int to_driver(struct ctx *c, struct v4l2_buffer *b)
 {
 	struct squeue *q = &c->q[qidx(b->type)];
 	if (b->index >= (unsigned)q->n || !b->m.planes || b->length < 1) { errno = EINVAL; return -1; }
+	if (pad) { b->memory = V4L2_MEMORY_MMAP; return 0; }
 	if (q->client_dmabuf) set_client_dmabuf(&q->b[b->index], b->m.planes[0].m.fd);
 	b->memory = V4L2_MEMORY_DMABUF;
 	for (uint32_t i = 1; i < b->length; i++) b->m.planes[i].m.fd = q->b[b->index].dfd;   /* driver: one plane */
@@ -526,7 +624,7 @@ static int cap_dqbuf(struct ctx *c, int fd, struct v4l2_buffer *ub)
 	while (!c->last_seen && c->npend < MAXBUF) {
 		struct pend *p = &c->pend[c->npend];
 		memset(p, 0, sizeof *p);
-		p->b.type = ub->type; p->b.memory = V4L2_MEMORY_DMABUF;
+		p->b.type = ub->type; p->b.memory = pad ? V4L2_MEMORY_MMAP : V4L2_MEMORY_DMABUF;
 		p->b.m.planes = p->p; p->b.length = ub->length > VIDEO_MAX_PLANES ? VIDEO_MAX_PLANES : ub->length;
 		if (real_ioctl(fd, VIDIOC_DQBUF, &p->b)) { err = errno; break; }
 		if (c->cap_in_drv > 0) c->cap_in_drv--;
@@ -638,7 +736,7 @@ static int handle(struct ctx *c, int fd, unsigned long req, void *arg)
 	case VIDIOC_ENUM_FRAMESIZES: {
 		struct v4l2_frmsizeenum *s = arg;
 		uint32_t pf = s->pixel_format;
-		s->pixel_format = pf == client_yuv() ? FMT_M21S : pf == V4L2_PIX_FMT_HEVC ? FMT_H265 : pf;
+		s->pixel_format = pf == client_yuv() ? FMT_M21S : pf == V4L2_PIX_FMT_HEVC && !pad ? FMT_H265 : pf;
 		int r = real_ioctl(fd, req, arg);
 		s->pixel_format = pf;
 		return r;
@@ -673,6 +771,7 @@ static int handle(struct ctx *c, int fd, unsigned long req, void *arg)
 	case VIDIOC_PREPARE_BUF: {
 		struct v4l2_buffer *b = arg;
 		int qi = qidx(b->type);
+		if (pad && qi == 0 && req == VIDIOC_QBUF) { c->out_ts = ts_us(b); c->have_out_ts = 1; }   /* negative times wrap there too */
 		if (qi < 0 || !c->q[qi].faked) return real_ioctl(fd, req, arg);
 		if (b->memory != (c->q[qi].client_dmabuf ? V4L2_MEMORY_DMABUF : V4L2_MEMORY_MMAP)) return real_ioctl(fd, req, arg);
 		struct squeue *q = &c->q[qi];
@@ -749,6 +848,7 @@ void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
 	struct ctx *c = get_ctx(fd, 0);
 	unsigned long o = (unsigned long)off;
 	for (int qi = 0; c && qi < 2; qi++) {
+		if (!c->q[qi].faked) continue;   /* real offsets */
 		if (o < OFF_BASE(qi) || o >= OFF_BASE(qi) + MAXBUF * OFF_STEP || (o - OFF_BASE(qi)) % OFF_STEP) continue;
 		struct squeue *q = &c->q[qi];
 		int i = (o - OFF_BASE(qi)) / OFF_STEP;
@@ -805,10 +905,17 @@ int poll(struct pollfd *fds, nfds_t n, int timeout)
 	pthread_mutex_lock(&lock);
 	for (nfds_t i = 0; i < n && i < 64; i++) {
 		struct ctx *c = fds[i].fd >= 0 ? get_ctx(fds[i].fd, 0) : NULL;
+		if (c) pin_self();
 		if (c && (fds[i].events & (POLLIN | POLLRDNORM)) && releasable(c)) ready[i] = any = 1;
 	}
 	pthread_mutex_unlock(&lock);
-	if (!any) return real_poll(fds, n, timeout);
+	if (!any) {
+		int r = real_poll(fds, n, timeout);
+		/* FFmpeg's v4l2_m2m looks at errno even after a plain timeout: an old EINTR (say, SIGTERM while playing) makes
+		 * it ask again for ever, and the program hangs with the decoder open. */
+		if (!r) errno = 0;
+		return r;
+	}
 	int r = real_poll(fds, n, 0);
 	if (r < 0) return r;
 	for (nfds_t i = 0; i < n && i < 64; i++)
@@ -830,6 +937,9 @@ int close(int fd)
 		free_queue(&c->q[0]);
 		free_queue(&c->q[1]);
 		c->fd = -1;
+		int used = 0;
+		for (int i = 0; i < MAXCTX; i++) used |= ctxs[i].fd >= 0;
+		if (!used) pin_threads(0);
 	}
 	pthread_mutex_unlock(&lock);
 	return real_close(fd);

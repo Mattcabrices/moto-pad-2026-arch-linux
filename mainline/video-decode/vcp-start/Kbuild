@@ -1,0 +1,1 @@
+obj-m := pad_vcp.o

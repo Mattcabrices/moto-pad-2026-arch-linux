@@ -1,0 +1,5 @@
+# The media core is not in the flashed kernel; it is built next to this (../media-core.Kbuild), so say here that it exists.
+C := -DCONFIG_MEDIA_SUPPORT_MODULE=1 -DCONFIG_VIDEO_DEV_MODULE=1 -DCONFIG_MEDIA_CONTROLLER=1 -DCONFIG_MEDIA_CONTROLLER_REQUEST_API=1 -DCONFIG_V4L2_MEM2MEM_DEV_MODULE=1 -DCONFIG_VIDEOBUF2_CORE_MODULE=1 -DCONFIG_VIDEOBUF2_V4L2_MODULE=1 -DCONFIG_VIDEOBUF2_MEMOPS_MODULE=1 -DCONFIG_VIDEOBUF2_DMA_CONTIG_MODULE=1
+ccflags-y += $(C)
+obj-m := pad_vdec_core.o pad_vdec_sim.o pad_vdec_v4l2.o pad_vdec_fake.o pad_vdec_hw_lib.o pad_vdec_mt6835.o
+pad_vdec_hw_lib-y := pad_vdec_hw.o pad_vdec_mem.o

@@ -6,6 +6,21 @@
 # Both ways, H.264/HEVC video up to 40 fps is decoded on the MediaTek hardware decoder when the video libraries are
 # installed (tools/src/ff-v4l2-redirect.c + libmtk-v4l2-shim; see tools/tab-vdec-install.sh). Off: ARCHPAD_FF_HWDEC=0.
 SHIM=/usr/local/lib/libmtk-v4l2-shim.so FFR=/usr/local/lib/libff-v4l2-redirect.so
+# Mainline kernel (7.x): Mesa drives the GPU, so none of the Android pieces below apply. H.264, HEVC and VP9 up to 2560x1440
+# go to our decoder driver (pad-vdec) when it is loaded; everything else, or without it, is decoded in software.
+case $(uname -r) in 5.15.*) ;; *)
+  export ARCHPAD_GPU=1 MOZ_ENABLE_WAYLAND=1
+  if [ "${ARCHPAD_FF_HWDEC:-1}" != 0 ] && [ -e "$SHIM" ] && [ -e "$FFR" ]; then
+    for v in /sys/class/video4linux/video*; do
+      [ "$(cat "$v/name" 2>/dev/null)" = pad-vdec ] && [ -w "/dev/${v##*/}" ] || continue
+      # cores 6-7: only the video process while it decodes; on the small cores 1080p60 drops half its frames
+      export LD_PRELOAD=$SHIM:$FFR${LD_PRELOAD:+:$LD_PRELOAD} MTK_V4L2_SHIM_FORMAT=i420 \
+        MTK_V4L2_SHIM_CPUS=${MTK_V4L2_SHIM_CPUS:-6-7} ARCHPAD_FF_HWDEC_MAXFPS=${ARCHPAD_FF_HWDEC_MAXFPS:-70}
+      break
+    done
+  fi
+  exec /usr/lib/firefox/firefox "$@" ;;
+esac
 if [ "${ARCHPAD_FF_HWDEC:-1}" != 0 ] && [ -e "$SHIM" ] && [ -e "$FFR" ] && [ -w /dev/dma_heap/system ]; then
   # i420: Firefox only takes planar frames from FFmpeg
   export LD_PRELOAD=$SHIM:$FFR${LD_PRELOAD:+:$LD_PRELOAD} MTK_V4L2_SHIM_FORMAT=i420

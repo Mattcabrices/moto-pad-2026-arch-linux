@@ -92,6 +92,12 @@ The tablet also hosts a Galla's manager dashboard with sales and forecasts, sche
 
 For real hosting, keep the tablet on the charger. It is Wi-Fi only.
 
+## Mainline Linux and hardware video (experimental)
+
+The tablet also runs mainline Linux 7.4, on [jimmielin's port](https://github.com/jimmielin/xt2575-mainline-linux). `mainline/video-decode/` adds a
+driver for the hardware video decoder there: H.264, HEVC and VP9 up to 2560x1440 in mpv and Firefox. It needs a changed boot image and is loaded by hand.
+[What works, what does not, and how to build it](mainline/video-decode/README.md).
+
 ## Layout
 
 | Path | Contents |
@@ -115,6 +121,9 @@ For real hosting, keep the tablet on the charger. It is Wi-Fi only.
 
 This port stands on a lot of other people's work. Thank you to:
 
+- **Haipeng Lin ([@jimmielin](https://github.com/jimmielin))** for
+  [xt2575-mainline-linux](https://github.com/jimmielin/xt2575-mainline-linux), the mainline Linux 7.4 port for this tablet that
+  `mainline/` builds on. That project also credits this one as earlier work on the device.
 - **[Arch Linux ARM](https://archlinuxarm.org/)** and **[Arch Linux](https://archlinux.org/)** for the base system and packages.
 - **The Linux kernel and Android Common Kernel** developers ([kernel/common](https://android.googlesource.com/kernel/common)),
   and **Motorola** for publishing the tablet's kernel source ([MotoTablets](https://github.com/MotorolaMobilityLLC/MotoTablets)).
@@ -137,6 +146,7 @@ This port stands on a lot of other people's work. Thank you to:
 ## License
 
 MIT, copyright (c) 2026 **Matt Cabrices**, for the code in this repository (see `LICENSE`).
+The kernel code in `mainline/video-decode/` is GPL-2.0, as marked in each file.
 
 The upstream projects above keep their own licenses: for example the Linux kernel (GPL-2.0), libhybris (Apache-2.0),
 wlroots (MIT), labwc (GPL-2.0), mtkclient (GPL-3.0), FFmpeg (LGPL/GPL), Firefox (MPL-2.0) and Chromium (BSD-3-Clause).
