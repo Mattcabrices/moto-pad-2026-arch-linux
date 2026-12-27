@@ -78,8 +78,6 @@ IOMMU and SMI drivers, on a model that loses its registers with the power
 domain.
 
 Not tested, not known:
-- the last small changes to patches 7 and 11 (review comments of 2026-12-27)
-  have run in QEMU or were only built; the tablet needs a new kernel for them
 - long sleep, and more than an hour of decoding
 - whether saving and restoring the secure IOMMU banks (patch 6) is needed:
   the firmware accepts the calls, but the VCP's power domain, which stays
@@ -87,7 +85,9 @@ Not tested, not known:
 - what keeping these domains on costs in system sleep
 - conformance streams that end with an error: larger than 2560x1440 or
   smaller than 16 pixels; VP9 that starts with an intra-only frame, or has
-  spatial layers; an HEVC stream with parameter sets that change (VPSSPSPPS_A)
+  spatial layers; an HEVC stream with parameter sets that change (VPSSPSPPS_A;
+  the firmware also frees memory there that it does not have, which the
+  driver refuses)
 - if the firmware keeps every frame buffer, nothing can go on. It did that with
   slice groups, one buffer for each part of a picture, before the driver
   refused them. The driver sees it and ends the stream with an error after a

@@ -37,4 +37,5 @@ that keeps changing cannot put off a lower limit. No fix for this was found amon
 The two rows about sources that keep changing are there because the first version of this fix (published here earlier on 2026-12-27) failed them: it started
 the wait again at each change, and never followed the lower limit. Gemini 4 Neon (Google) found that in a review.
 
-Not tested on the tablet yet: `tcpm.c` is built into its kernel, so that needs a new boot image.
+On the tablet since 2026-12-27, 15:49, in a new boot image. On a PC's USB port it connects and stays at 3 A as before, and USB networking works. That port does
+not make the current flip, so **the fix itself is not shown on hardware yet**: that needs the wall charger.

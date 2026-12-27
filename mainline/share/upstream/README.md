@@ -16,7 +16,7 @@ Only `iommu-fix/` has been sent to the kernel mailing lists so far. Status of 20
 | `usb/` | A new property for the receiver squelch threshold | **Held back.** Pre-emphasis alone fixes the stall, so there is no proof yet that a board needs this |
 | `vdec-rfc/` | The hardware video decoder, 11 patches and a cover letter | Runs on the tablet: 511 of 656 official test streams exact, the rest is explained in the cover letter. Since 2026-12-27 it also tells players when only the visible part of the picture changes, and what Gemini 4 Neon found in a review of the driver is fixed. A draft for discussion, not signed off yet; needs the MT6835 basics in mainline first |
 | `iommu-rfc-v3/` | Keeps the hypervisor's copy of the display and video page table current, 2 patches and a cover letter | Runs on the tablet. A draft for discussion, not signed off yet. Read `../../video-decode/README.md` before using it: a wrong combination loses the display |
-| `usb-typec/` | Charging current flips between 1.5 and 3 A on a wall charger | Found on 2026-12-27. A one-patch fix passes in an emulator (second version, the first could put off a lower limit for too long); not on hardware yet, not sent, not signed off |
+| `usb-typec/` | Charging current flips between 1.5 and 3 A on a wall charger | Found on 2026-12-27. A one-patch fix passes in an emulator (second version, the first could put off a lower limit for too long); runs on the tablet, but not tried with the wall charger yet; not sent, not signed off |
 | `iommu-rfc-v2/` | The version before | Kept because it is linked from the discussion |
 
 **USB, each setting alone** (device mode, USB Ethernet, checksums compared; one tablet, one cable, one PC):
