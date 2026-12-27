@@ -1,0 +1,22 @@
+# Patches on their way to mainline Linux
+
+By Matt Cabrices, for the Moto Pad 2026 (MT6835) on
+[jimmielin/xt2575-mainline-linux](https://github.com/jimmielin/xt2575-mainline-linux). Written with Claude (Anthropic); each patch says so.
+Nothing here has been sent to the kernel mailing lists yet. Status of 2026-12-26:
+
+| Folder | What it is | Status |
+|---|---|---|
+| `iommu-fix/` | A use-after-free in mainline's MediaTek IOMMU driver | Stands alone, applies to master and linux-next. Next to be sent |
+| `usb-dts/` | The USB stall fix: one line, `mediatek,pre-emphasis = <3>` | For the tablet's board file, on top of jimmielin's tree without its patches 0296 to 0298 |
+| `usb/` | A new property for the receiver squelch threshold | **Held back.** Pre-emphasis alone fixes the stall, so there is no proof yet that a board needs this |
+| `vdec-rfc/` | The hardware video decoder, 11 patches and a cover letter | Runs on the tablet. A draft for discussion; needs the MT6835 basics in mainline first |
+| `iommu-rfc-v3/` | Keeps the hypervisor's copy of the display and video page table current | Runs on the tablet. A draft for discussion. Read `../../video-decode/README.md` before using it: a wrong combination loses the display |
+| `iommu-rfc-v2/` | The version before | Kept because it is linked from the discussion |
+
+**USB, each setting alone** (device mode, USB Ethernet, checksums compared; one tablet, one cable, one PC):
+
+| Setting | Result |
+|---|---|
+| pre-emphasis 3, squelch at mainline's 2 | works, 12 GiB each way at once |
+| pre-emphasis 3 and squelch 5 | works, 12 GiB each way at once |
+| squelch 5 only | stalls at once |

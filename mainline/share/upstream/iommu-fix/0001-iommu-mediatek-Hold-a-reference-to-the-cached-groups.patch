@@ -20,7 +20,15 @@ or its probe is deferred.
 
 Take a reference for m4u_group[], and drop it when the IOMMU is removed.
 
+Found by unloading and loading a video decoder driver, still out of tree,
+that registers such devices, under QEMU with KASAN. With this change the
+report is gone, and the driver can be reloaded on an MT6835 tablet.
+
+Found and written with Claude (Anthropic), which also wrote this
+changelog.
+
 Fixes: 0df4fabe208d ("iommu/mediatek: Add mt8173 IOMMU driver")
+Cc: stable@vger.kernel.org
 ---
  drivers/iommu/mtk_iommu.c | 6 +++++-
  1 file changed, 5 insertions(+), 1 deletion(-)

@@ -95,7 +95,7 @@ For real hosting, keep the tablet on the charger. It is Wi-Fi only.
 ## Mainline Linux and hardware video (experimental)
 
 The tablet also runs mainline Linux 7.4, on [jimmielin's port](https://github.com/jimmielin/xt2575-mainline-linux). `mainline/video-decode/` adds a
-driver for the hardware video decoder there: H.264, HEVC and VP9 up to 2560x1440 in mpv and Firefox. It needs a changed boot image and is loaded by hand.
+driver for the hardware video decoder there: H.264, HEVC and VP9 up to 2560x1440 in mpv and Firefox. It needs a changed boot image and starts with the tablet. What is meant for mainline Linux is listed in [mainline/share/upstream](mainline/share/upstream/README.md).
 [What works, what does not, and how to build it](mainline/video-decode/README.md).
 
 ## Layout

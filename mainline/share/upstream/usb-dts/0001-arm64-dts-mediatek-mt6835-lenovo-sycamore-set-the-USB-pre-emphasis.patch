@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <mattcabrices@gmail.com>
+Date: Sat, 26 Dec 2026 22:00:00 -0500
+Subject: [PATCH] arm64: dts: mediatek: mt6835-lenovo-sycamore: set the USB
+ pre-emphasis
+
+In device mode, bulk traffic stalls within megabytes and the host drops
+the tablet. Set the pre-emphasis to the vendor device tree's value (its
+"rev6" property), which fixes this: 12 GiB in each direction at once over
+USB Ethernet, without errors or stalls.
+
+The vendor also sets a receiver squelch threshold and a bit of the
+reserved PHY_REV field. Neither is needed for this: the link works without
+them, and the squelch threshold alone does not make it work.
+
+Tested by writing the same register value at runtime; this patch itself is
+compile-tested only.
+
+Written with Claude (Anthropic), which also wrote this changelog.
+
+Signed-off-by: Matt Cabrices <mattcabrices@gmail.com>
+---
+ arch/arm64/boot/dts/mediatek/mt6835-lenovo-sycamore.dts | 1 +
+ 1 file changed, 1 insertion(+)
+
+--- a/arch/arm64/boot/dts/mediatek/mt6835-lenovo-sycamore.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6835-lenovo-sycamore.dts
+@@ -213,6 +213,7 @@
+ 	mediatek,eye-vrt = <6>;
+ 	mediatek,eye-term = <5>;
+ 	mediatek,discth = <9>;
++	mediatek,pre-emphasis = <3>;
+ };
+ 
+ &disp_pwm {
+-- 
+2.98.0

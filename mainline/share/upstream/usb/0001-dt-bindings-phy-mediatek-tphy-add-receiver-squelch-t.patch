@@ -1,0 +1,42 @@
+From 7fc6e63e7ed98ad44ab41460af616e8beda86e54 Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <mattcabrices@gmail.com>
+Date: Sat, 26 Dec 2026 15:54:19 -0500
+Subject: [PATCH 1/2] dt-bindings: phy: mediatek,tphy: add receiver squelch
+ threshold
+
+The USB 2.0 receiver treats a signal below its squelch threshold as an
+idle line. The right threshold depends on the board: the vendor device
+tree of an MT6835 tablet sets 5, for example.
+
+Add a property for it.
+
+Written with Claude (Anthropic), which also wrote this changelog, and
+reviewed with Gemini 4 Neon (Google).
+
+Signed-off-by: Matt Cabrices <mattcabrices@gmail.com>
+---
+ Documentation/devicetree/bindings/phy/mediatek,tphy.yaml | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/phy/mediatek,tphy.yaml b/Documentation/devicetree/bindings/phy/mediatek,tphy.yaml
+index 8b240cf..4aeebb2 100644
+--- a/Documentation/devicetree/bindings/phy/mediatek,tphy.yaml
++++ b/Documentation/devicetree/bindings/phy/mediatek,tphy.yaml
+@@ -243,6 +243,14 @@ patternProperties:
+         minimum: 1
+         maximum: 3
+ 
++      mediatek,rx-sqth:
++        description:
++          The selection of the squelch threshold of the high-speed receiver,
++          the level below which the line counts as idle (U2 phy)
++        $ref: /schemas/types.yaml#/definitions/uint32
++        minimum: 1
++        maximum: 15
++
+       mediatek,bc12:
+         description:
+           Specify the flag to enable BC1.2 if support it
+-- 
+2.98.0
+

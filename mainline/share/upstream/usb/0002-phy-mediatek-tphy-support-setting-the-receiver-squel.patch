@@ -1,0 +1,60 @@
+From 04d83932e538e77bd66e8a30636e1ec201d037d4 Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <mattcabrices@gmail.com>
+Date: Sat, 26 Dec 2026 15:54:19 -0500
+Subject: [PATCH 2/2] phy: mediatek: tphy: support setting the receiver squelch
+ threshold
+
+u2_phy_instance_init() sets the USB 2.0 receiver squelch threshold to 2
+on every SoC, and a board cannot override it.
+
+Read the threshold from "mediatek,rx-sqth" and apply it together with the
+other tuning values. Boards without the property keep the current value.
+
+Tested on an MT6835 tablet in device mode with a threshold of 5, together
+with "mediatek,pre-emphasis": 12 GiB in each direction over USB Ethernet,
+without errors or stalls. The threshold alone does not make that link
+work, while pre-emphasis alone does with the default threshold of 2.
+
+Written with Claude (Anthropic), which also wrote this changelog, and
+reviewed with Gemini 4 Neon (Google).
+
+Signed-off-by: Matt Cabrices <mattcabrices@gmail.com>
+---
+ drivers/phy/mediatek/phy-mtk-tphy.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/drivers/phy/mediatek/phy-mtk-tphy.c b/drivers/phy/mediatek/phy-mtk-tphy.c
+index 22273a4..be33ef6 100644
+--- a/drivers/phy/mediatek/phy-mtk-tphy.c
++++ b/drivers/phy/mediatek/phy-mtk-tphy.c
+@@ -332,6 +332,7 @@ struct mtk_phy_instance {
+ 	int intr;
+ 	int discth;
+ 	int pre_emphasis;
++	int rx_sqth;
+ 	bool bc12_en;
+ 	bool type_force_mode;
+ };
+@@ -1145,6 +1146,8 @@ static void phy_parse_property(struct mtk_tphy *tphy,
+ 				 &instance->discth);
+ 	device_property_read_u32(dev, "mediatek,pre-emphasis",
+ 				 &instance->pre_emphasis);
++	device_property_read_u32(dev, "mediatek,rx-sqth",
++				 &instance->rx_sqth);
+ 	dev_dbg(dev, "bc12:%d, src:%d, vrt:%d, term:%d, intr:%d, disc:%d\n",
+ 		instance->bc12_en, instance->eye_src,
+ 		instance->eye_vrt, instance->eye_term,
+@@ -1189,6 +1192,10 @@ static void u2_phy_props_set(struct mtk_tphy *tphy,
+ 	if (instance->pre_emphasis)
+ 		mtk_phy_update_field(com + U3P_USBPHYACR6, PA6_RG_U2_PRE_EMP,
+ 				     instance->pre_emphasis);
++
++	if (instance->rx_sqth)
++		mtk_phy_update_field(com + U3P_USBPHYACR6, PA6_RG_U2_SQTH,
++				     instance->rx_sqth);
+ }
+ 
+ /* type switch for usb3/pcie/sgmii/sata */
+-- 
+2.98.0
+
