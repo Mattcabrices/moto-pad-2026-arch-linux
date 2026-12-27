@@ -28,3 +28,5 @@ local-notes/
 *.db-wal
 *.db-shm
 *.log
+/what's changed.md
+/suggested edits.md
