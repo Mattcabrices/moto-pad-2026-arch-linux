@@ -1,0 +1,12 @@
+#!/bin/sh
+# Loads the video decoder at startup (pad-vdec.service). Installed as /usr/local/sbin/pad-vdec-boot.
+# Only for kernels that have the driver written for mainline in /usr/local/lib/pad-vdec/<kernel>/; others start without it.
+# Safety catch: the marker stays behind if the tablet crashes while loading or in the 30 seconds after. The next start then skips the
+# decoder. To try again: rm /var/lib/pad-vdec/loading, then restart.
+D=${D:-/usr/local/lib/pad-vdec/$(uname -r)}; V=${V:-/var/lib/pad-vdec}; M=$V/loading
+[ -e "$D/mtk_vcp.ko" ] || { echo "no decoder for $(uname -r)"; exit 0; }
+[ ! -e "$M" ] || { echo "skipped: the last start did not get past loading it ($M)"; exit 1; }
+mkdir -p "$V" && uname -r > "$M" && sync || exit 1
+trap 'rm -f "$M"; exit 0' TERM	# an orderly restart is no crash either
+if bash "$D/load.sh"; then r=0; sleep "${WAIT:-30}" & wait $!; else r=1; fi	# a plain failure is no crash
+rm -f "$M"; sync; exit $r

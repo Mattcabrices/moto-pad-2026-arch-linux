@@ -26,7 +26,8 @@ To build it, take the port at `96ac02f92f0c` and apply, in this order:
 5. `../share/upstream/vdec-rfc/`
 
 Load `mtk-vcp-mailbox`, `mtk_vcp` and `mtk-vcp-vdec` before the tablet sleeps for the first time after a start; otherwise the co-processor's firmware does not start until
-the next restart.
+the next restart. `../share/vdec-boot/` does it at startup: a systemd service, and a script that expects the three modules and `../kit/vdec-test/load.sh` in
+`/usr/local/lib/pad-vdec/<kernel>/`. If the tablet ever crashes while loading the decoder, the next start leaves it out.
 
 Checked on the tablet, frame by frame against software decoding: H.264, HEVC and VP9 at 1080p, four videos at once, five times sleep, reloading, players killed in the
 middle, v4l2-compliance 48 of 48; through mpv's path also with B frames in the right order. Not checked: hours of playback, long sleep, MPEG-4, H.263.
@@ -54,7 +55,7 @@ Decoder thread in Firefox, percent of one CPU core, hardware / software: H.264 1
 - **Sleep:** the tablet cannot sleep while a video is open. With none open, the firmware stops after 3 seconds and the tablet can sleep: three times 20 to 60 seconds
   of real sleep (s2idle), and the video was still exact after each. Once the driver has been loaded, the co-processor's power stays on during sleep, until the next
   restart: switched off, its firmware does not start again. What that costs in battery has not been measured. Longer sleep is not tested.
-- **Not loaded at boot.** Load it by hand. It takes 276 MiB of memory while loaded (`frames_mb=` changes the largest part, 192).
+- **Not loaded at boot** (the new version is). Load it by hand. It takes 276 MiB of memory while loaded (`frames_mb=` changes the largest part, 192).
 - Not tested: hours of continuous use, 1440p60, other variants of the tablet.
 - The decoder runs at its lowest clock, 218 MHz.
 
