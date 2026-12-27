@@ -269,6 +269,7 @@ function forwardWebhook(q, res) {
     const r = http.request({ host: '127.0.0.1', port: TONY_PORT, path: '/ezcater/webhook', method: 'POST', timeout: 15000,
       headers: { 'Content-Type': 'application/json', 'Content-Length': body.length, Authorization: `Bearer ${KEY}`, 'X-Ezcater-Signature': sig } }, (x) => {
       x.resume();
+      x.on('error', () => { if (!res.headersSent) send(res, 503, { received: false }); });
       // 503 makes ezCater retry later when Tony's PC is off; a bad signature stays 401.
       x.on('end', () => send(res, [200, 400, 401, 404].includes(x.statusCode) ? x.statusCode : 503, { received: x.statusCode === 200 }));
     });
@@ -290,6 +291,7 @@ function ezcaterOverview(user) {
       headers: { Authorization: `Bearer ${KEY}`, 'X-Manager': user } }, (x) => {
       let b = ''; x.setEncoding('utf8');
       x.on('data', (d) => { b += d; if (b.length > 1000000) x.destroy(new Error('too long')); });
+      x.on('error', reject);
       x.on('end', () => { try {
         if (x.statusCode !== 200) throw new Error(`tony ${x.statusCode}`);
         const d = JSON.parse(b);

@@ -11,6 +11,8 @@ Bootloader unlock (a prerequisite): [moto-pad-2026-xt2575-4-unlock](https://gith
 
 ## Status
 
+The tablet now runs mainline Linux 7.4 (see [Mainline Linux and hardware video](#mainline-linux-and-hardware-video-experimental)); this table describes the earlier 5.15 system, which is still documented here.
+
 | Area | State |
 | --- | --- |
 | Boot | Rebuilt Android GKI kernel `5.15.185-archpad` in `boot_a`, Arch on `userdata` (ext4), boot-loop breaker with a telnet rescue console |
@@ -25,9 +27,9 @@ Bootloader unlock (a prerequisite): [moto-pad-2026-xt2575-4-unlock](https://gith
 | Extras | Screen off with the power button (hold 4 s to power off) and after 5 minutes idle (`config/screen/`). On-screen keyboard (squeekboard) in the GPU desktop, Xwayland for X11 apps, Claude Code. Arch boot logo (`config/logo/`) |
 | Not working | Camera, modem. Hardware video decoding for HEVC in Chromium, and for VP9/AV1 in Firefox |
 
-## Restaurant dashboard hosted on the tablet
+## Restaurant dashboard
 
-The tablet also hosts a Galla's manager dashboard with sales and forecasts, scheduled order details, catering bookings, an events calendar, and a separate Ask Tony chat.
+This repository also includes a Galla's manager dashboard with sales and forecasts, scheduled order details, catering bookings, an events calendar, and a separate Ask Tony chat.
 
 [Website source, synthetic demo, and screenshot gallery](config/web/managers/README.md). The public package excludes credentials, production records, and the private backend. All screenshot data is invented, and sales figures are blurred.
 
@@ -77,14 +79,14 @@ The tablet also hosts a Galla's manager dashboard with sales and forecasts, sche
 `tools/push-web.sh` (from WSL) installs a small web hosting stack from `config/web/`:
 
 - **Caddy** on port 80 serves the built React site and passes `/api/*` to the Node app.
-- **Node/Express** app in `/srv/web/app` (`archpad-web-app.service`, user `web`): a starter to replace with your own site.
+- **Node/Express** app in `/srv/web/app` (`archpad-web-app.service`, user `web`): a starter to replace with your own site. Anybody who can open the site can read, add and delete the starter app's notes, so put a sign-in in front before publishing.
 - **SQLite** through Node's built-in `node:sqlite`, so there is no database server to run. PostgreSQL and MongoDB cannot run on this kernel: it has no System V shared memory.
 - **cloudflared** publishes the site through a Cloudflare Tunnel, with HTTPS and no port forwarding. To turn it on:
   1. In the Cloudflare dashboard, create a tunnel (Zero Trust > Networks > Tunnels, connector "Cloudflared") and copy its token.
   2. On the tablet:
      ```bash
+     sudo install -m600 /dev/null /etc/cloudflared/tunnel.env
      echo 'TUNNEL_TOKEN=<token>' | sudo tee /etc/cloudflared/tunnel.env
-     sudo chmod 600 /etc/cloudflared/tunnel.env
      sudo systemctl start cloudflared
      ```
   3. In the tunnel's settings, add a public hostname that points to `http://localhost:80`.
@@ -94,8 +96,8 @@ For real hosting, keep the tablet on the charger. It is Wi-Fi only.
 
 ## Mainline Linux and hardware video (experimental)
 
-The tablet also runs mainline Linux 7.4, on [jimmielin's port](https://github.com/jimmielin/xt2575-mainline-linux). `mainline/video-decode/` adds a
-driver for the hardware video decoder there: H.264, HEVC and VP9 up to 2560x1440 in mpv and Firefox. It needs a changed boot image and starts with the tablet. What is meant for mainline Linux is listed in [mainline/share/upstream](mainline/share/upstream/README.md).
+The tablet now runs mainline Linux 7.4, on [jimmielin's port](https://github.com/jimmielin/xt2575-mainline-linux). `mainline/video-decode/` adds a
+driver for the hardware video decoder there: H.264, HEVC and VP9 up to 2560x1440 in mpv and Firefox, but not AV1. It needs a changed boot image and starts with the tablet. Bluetooth uses the driver from jimmielin's port, not `pad-bt-bridge.py`, and there is no USB Power Delivery yet. What is meant for mainline Linux is listed in [mainline/share/upstream](mainline/share/upstream/README.md).
 [What works, what does not, and how to build it](mainline/video-decode/README.md).
 
 ## Layout
