@@ -26,10 +26,10 @@ Needs the MT6835 port, github.com/jimmielin/linux 96ac02f92f0c, which is not
 in mainline yet. That port is by Haipeng Lin, who also reviewed the first
 version of these patches.
 
-Tested on one tablet, 7.4, with the third version. The fourth has not run
-on a tablet yet:
+Tested on one tablet, 7.4, with this version:
 - display, and the video decoder with every frame compared, also after
   system sleep (s2idle)
+- no failed update and no TLB flush timeout in the kernel log
 - an update of the whole 16 GiB in one go, as in the second version, took
   2.3 ms on average (50 runs). It is now done in steps of 256 MiB, with
   interrupts off for one step at a time
