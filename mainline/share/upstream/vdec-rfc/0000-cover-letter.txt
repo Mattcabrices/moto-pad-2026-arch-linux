@@ -50,9 +50,9 @@ Tested on the tablet, 7.4 with this series, 2026-12-26:
 - the 656 official conformance streams of fluster, by the md5 sums that
   come with them (JVT-AVC_V1, JVT-FR-EXT, JCT-VC-HEVC_V1,
   VP9-TEST-VECTORS). 511 are exact, 4 of them in H.264 extended profile.
-  36 of other profiles (10 bit, 4:2:2, 4:4:4) end without a frame. 92 more
-  end with an error or without a frame, and 12 are not decoded right, see
-  below
+  38 of other profiles (10 bit, 4:2:2, 4:4:4, extended) end without a frame.
+  95 more end with an error or without a frame, and 12 are not decoded right,
+  see below
 - 4:2:2, 4:4:4 and 10 bit end without a frame, and the next video works.
   The profile controls say what is supported
 - MPEG-4 and H.263: every frame, at least 48 dB PSNR against FFmpeg (they
