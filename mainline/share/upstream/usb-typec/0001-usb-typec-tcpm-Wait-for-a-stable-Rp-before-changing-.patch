@@ -1,0 +1,148 @@
+From 1652ed9941ec57cd0810d4ec935068376e8fc88b Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <mattcabrices@gmail.com>
+Date: Sun, 27 Dec 2026 13:10:24 -0500
+Subject: [PATCH] usb: typec: tcpm: Wait for a stable Rp before changing the
+ current limit
+
+A sink without a PD contract takes the current that the source advertises
+with its Rp. In SNK_READY, every change of it is applied at once.
+
+A source that supports PD 3.x switches Rp to 1.5 A (SinkTxNG) while it
+sends a message. If the sink does not answer, because of "pd-disable" for
+example, the source keeps sending its capabilities, and the limit follows
+each time:
+
+  [ 1444.965071] CC1: 5 -> 4, CC2: 0 -> 0 [state SNK_READY, polarity 0, connected]
+  [ 1444.965075] Setting voltage/current limit 5000 mV 1500 mA
+  [ 1444.966213] CC1: 4 -> 5, CC2: 0 -> 0 [state SNK_READY, polarity 0, connected]
+  [ 1444.966217] Setting voltage/current limit 5000 mV 3000 mA
+
+On an MT6835 tablet with a wall charger, that is about 12 changes of the
+charger's input limit per second, for as long as it is plugged in.
+
+The Type-C specification lets a sink wait for tRpValueChange, 10 to 20 ms,
+before it takes a new value as a change. Do that, and only set the limit if
+it is another one than before.
+
+Tested under QEMU with KASAN and lockdep, with a pretend port controller:
+changes of 1 ms are ignored, lasting ones are applied after 15 to 16 ms.
+Not tested on hardware yet.
+
+Written with Claude (Anthropic), which also wrote this changelog.
+
+Fixes: f0690a25a140 ("staging: typec: USB Type-C Port Manager (tcpm)")
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
+---
+ drivers/usb/typec/tcpm/tcpm.c | 42 ++++++++++++++++++++++++++++++++---
+ include/linux/usb/pd.h        |  1 +
+ 2 files changed, 40 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/usb/typec/tcpm/tcpm.c b/drivers/usb/typec/tcpm/tcpm.c
+index d839695..24fd51f 100644
+--- a/drivers/usb/typec/tcpm/tcpm.c
++++ b/drivers/usb/typec/tcpm/tcpm.c
+@@ -542,6 +542,8 @@ struct tcpm_port {
+ 	struct kthread_work vdm_state_machine;
+ 	struct hrtimer enable_frs_timer;
+ 	struct kthread_work enable_frs;
++	struct hrtimer rp_value_timer;
++	struct kthread_work rp_value_work;
+ 	struct hrtimer vdm_discovery_timer;
+ 	struct kthread_work vdm_discovery_work;
+ 	bool vdm_discovery_armed;
+@@ -6739,9 +6741,8 @@ static void _tcpm_cc_change(struct tcpm_port *port, enum typec_cc_status cc1,
+ 			tcpm_set_state(port, unattached_state(port), 0);
+ 		else if (!port->pd_capable &&
+ 			 (cc1 != old_cc1 || cc2 != old_cc2))
+-			tcpm_set_current_limit(port,
+-					       tcpm_get_current_limit(port),
+-					       5000);
++			hrtimer_start(&port->rp_value_timer,
++				      ms_to_ktime(PD_T_RP_VALUE_CHANGE), HRTIMER_MODE_REL);
+ 		break;
+ 
+ 	case AUDIO_ACC_ATTACHED:
+@@ -7330,6 +7331,28 @@ unlock:
+ 	mutex_unlock(&port->lock);
+ }
+ 
++/*
++ * The current that the source advertises did not change for tRpValueChange. Shorter changes are
++ * not meant for us: a source that supports PD 3.x switches to 1.5 A for each message it sends.
++ */
++static void tcpm_rp_value_work(struct kthread_work *work)
++{
++	struct tcpm_port *port = container_of(work, struct tcpm_port, rp_value_work);
++	u32 limit;
++
++	mutex_lock(&port->lock);
++	/* Restarted in the meantime? Then the value is not stable yet. */
++	if (port->state != SNK_READY || port->pd_capable || tcpm_port_is_disconnected(port) ||
++	    hrtimer_is_queued(&port->rp_value_timer))
++		goto unlock;
++
++	limit = tcpm_get_current_limit(port);
++	if (limit != port->current_limit)
++		tcpm_set_current_limit(port, limit, 5000);
++unlock:
++	mutex_unlock(&port->lock);
++}
++
+ static void tcpm_vdm_discovery_work(struct kthread_work *work)
+ {
+ 	struct tcpm_port *port = container_of(work, struct tcpm_port, vdm_discovery_work);
+@@ -8916,6 +8939,15 @@ static enum hrtimer_restart enable_frs_timer_handler(struct hrtimer *timer)
+ 	return HRTIMER_NORESTART;
+ }
+ 
++static enum hrtimer_restart rp_value_timer_handler(struct hrtimer *timer)
++{
++	struct tcpm_port *port = container_of(timer, struct tcpm_port, rp_value_timer);
++
++	if (port->registered)
++		kthread_queue_work(port->wq, &port->rp_value_work);
++	return HRTIMER_NORESTART;
++}
++
+ static enum hrtimer_restart vdm_discovery_timer_handler(struct hrtimer *timer)
+ {
+ 	struct tcpm_port *port = container_of(timer, struct tcpm_port, vdm_discovery_timer);
+@@ -8956,12 +8988,15 @@ struct tcpm_port *tcpm_register_port(struct device *dev, struct tcpc_dev *tcpc)
+ 	kthread_init_work(&port->event_work, tcpm_pd_event_handler);
+ 	kthread_init_work(&port->enable_frs, tcpm_enable_frs_work);
+ 	kthread_init_work(&port->vdm_discovery_work, tcpm_vdm_discovery_work);
++	kthread_init_work(&port->rp_value_work, tcpm_rp_value_work);
+ 	hrtimer_setup(&port->state_machine_timer, state_machine_timer_handler, CLOCK_MONOTONIC,
+ 		      HRTIMER_MODE_REL);
+ 	hrtimer_setup(&port->vdm_state_machine_timer, vdm_state_machine_timer_handler,
+ 		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+ 	hrtimer_setup(&port->enable_frs_timer, enable_frs_timer_handler, CLOCK_MONOTONIC,
+ 		      HRTIMER_MODE_REL);
++	hrtimer_setup(&port->rp_value_timer, rp_value_timer_handler, CLOCK_MONOTONIC,
++		      HRTIMER_MODE_REL);
+ 	hrtimer_setup(&port->vdm_discovery_timer, vdm_discovery_timer_handler, CLOCK_MONOTONIC,
+ 		      HRTIMER_MODE_REL);
+ 
+@@ -9053,6 +9088,7 @@ EXPORT_SYMBOL_GPL(tcpm_register_port);
+ static void tcpm_cancel_timers(struct tcpm_port *port)
+ {
+ 	hrtimer_cancel(&port->vdm_discovery_timer);
++	hrtimer_cancel(&port->rp_value_timer);
+ 	hrtimer_cancel(&port->enable_frs_timer);
+ 	hrtimer_cancel(&port->vdm_state_machine_timer);
+ 	hrtimer_cancel(&port->state_machine_timer);
+diff --git a/include/linux/usb/pd.h b/include/linux/usb/pd.h
+index 914e78f..ddc04f8 100644
+--- a/include/linux/usb/pd.h
++++ b/include/linux/usb/pd.h
+@@ -696,6 +696,7 @@ static inline unsigned int rdo_max_power(u32 rdo)
+ 
+ #define PD_T_CC_DEBOUNCE	200	/* 100 - 200 ms */
+ #define PD_T_PD_DEBOUNCE	20	/* 10 - 20 ms */
++#define PD_T_RP_VALUE_CHANGE	15	/* 10 - 20 ms */
+ #define PD_T_TRY_CC_DEBOUNCE	15	/* 10 - 20 ms */
+ 
+ #define PD_N_CAPS_COUNT		(PD_T_NO_RESPONSE / PD_T_SEND_SOURCE_CAP)
+-- 
+2.98.0
+

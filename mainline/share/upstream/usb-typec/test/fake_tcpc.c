@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Test only: a pretend USB-C port controller, a sink without PD, with a source that changes its Rp. */
+#include <linux/delay.h>
+#include <linux/module.h>
+#include <linux/platform_device.h>
+#include <linux/property.h>
+#include <linux/usb/pd.h>
+#include <linux/usb/tcpm.h>
+
+static struct { struct tcpc_dev tcpc; struct tcpm_port *port; enum typec_cc_status cc; bool vbus; atomic_t calls; u32 ma; ktime_t at; } f;
+
+static int f_ok(struct tcpc_dev *d) { return 0; }
+static int f_get_vbus(struct tcpc_dev *d) { return f.vbus; }
+static int f_set_cc(struct tcpc_dev *d, enum typec_cc_status cc) { return 0; }
+static int f_get_cc(struct tcpc_dev *d, enum typec_cc_status *a, enum typec_cc_status *b) { *a = f.cc; *b = TYPEC_CC_OPEN; return 0; }
+static int f_pol(struct tcpc_dev *d, enum typec_cc_polarity p) { return 0; }
+static int f_bool(struct tcpc_dev *d, bool on) { return 0; }
+static int f_vbus(struct tcpc_dev *d, bool on, bool charge) { return 0; }
+static int f_roles(struct tcpc_dev *d, bool att, enum typec_role r, enum typec_data_role dr) { return 0; }
+static int f_tx(struct tcpc_dev *d, enum tcpm_transmit_type t, const struct pd_message *m, unsigned int rev) { return 0; }
+static int f_limit(struct tcpc_dev *d, u32 ma, u32 mv) { atomic_inc(&f.calls); f.ma = ma; f.at = ktime_get(); return 0; }
+
+static void rp(enum typec_cc_status cc) { f.cc = cc; tcpm_cc_change(f.port); }
+static void check(const char *what, bool ok) { pr_info("tcpm-test: %s %s: %u mA, %d calls\n", ok ? "PASS" : "FAIL", what, f.ma, atomic_read(&f.calls)); atomic_set(&f.calls, 0); }
+static void attach(void) { f.vbus = true; rp(TYPEC_CC_RP_3_0); tcpm_vbus_change(f.port); msleep(900); }
+
+static const struct property_entry props[] = {
+	PROPERTY_ENTRY_STRING("compatible", "usb-c-connector"), PROPERTY_ENTRY_STRING("data-role", "device"),
+	PROPERTY_ENTRY_STRING("power-role", "sink"), PROPERTY_ENTRY_BOOL("pd-disable"), PROPERTY_ENTRY_STRING("typec-power-opmode", "default"), { } };
+static struct platform_device *pdev;
+
+static int __init t_init(void)
+{
+	ktime_t t; s64 ms; int i;
+
+	pdev = platform_device_register_simple("fake-tcpc", -1, NULL, 0);
+	f.tcpc = (struct tcpc_dev) { .init = f_ok, .get_vbus = f_get_vbus, .set_cc = f_set_cc, .get_cc = f_get_cc, .set_polarity = f_pol,
+		.set_vconn = f_bool, .set_vbus = f_vbus, .set_pd_rx = f_bool, .set_roles = f_roles, .pd_transmit = f_tx, .set_current_limit = f_limit };
+	f.tcpc.fwnode = fwnode_create_software_node(props, NULL);
+	f.port = tcpm_register_port(&pdev->dev, &f.tcpc);
+	if (IS_ERR(f.port)) { pr_info("tcpm-test: FAIL register %pe\n", f.port); return PTR_ERR(f.port); }
+	msleep(300); attach();
+	check("attached at 3 A", f.ma == 3000);
+	for (i = 0; i < 20; i++) { rp(TYPEC_CC_RP_1_5); usleep_range(1000, 1200); rp(TYPEC_CC_RP_3_0); msleep(50); }
+	check("20 dips of 1 ms are ignored", f.ma == 3000 && !atomic_read(&f.calls));
+	t = ktime_get(); rp(TYPEC_CC_RP_1_5); msleep(100); ms = ktime_ms_delta(f.at, t);
+	pr_info("tcpm-test: %s drop seen after %lld ms\n", ms >= 0 && ms < 60 ? "PASS" : "FAIL", ms); check("lasting drop to 1.5 A", f.ma == 1500 && atomic_read(&f.calls) == 1);
+	rp(TYPEC_CC_RP_3_0); msleep(100); check("lasting rise to 3 A", f.ma == 3000 && atomic_read(&f.calls) == 1);
+	for (i = 0; i < 101; i++) { rp(i & 1 ? TYPEC_CC_RP_3_0 : TYPEC_CC_RP_1_5); usleep_range(3000, 3300); }
+	msleep(100); check("300 ms of flapping, then 1.5 A", f.ma == 1500 && atomic_read(&f.calls) == 1);
+	{ int missed = 0; for (i = 0; i < 200; i++) { enum typec_cc_status c = i & 1 ? TYPEC_CC_RP_1_5 : TYPEC_CC_RP_3_0; rp(c); msleep(30); missed += f.ma != (i & 1 ? 1500 : 3000); }
+	msleep(50); pr_info("tcpm-test: %d missed\n", missed); check("200 lasting changes, none missed", !missed && atomic_read(&f.calls) == 200); }
+	rp(TYPEC_CC_RP_3_0); usleep_range(3000, 3300); f.vbus = false; rp(TYPEC_CC_OPEN); tcpm_vbus_change(f.port); msleep(500); check("unplugged right after a change", f.ma == 0);
+	attach(); check("plugged in again", f.ma == 3000);
+	rp(TYPEC_CC_RP_1_5); tcpm_unregister_port(f.port); msleep(100); pr_info("tcpm-test: PASS removed right after a change\n");
+	fwnode_remove_software_node(f.tcpc.fwnode); platform_device_unregister(pdev);
+	return -ENODEV;
+}
+module_init(t_init);
+MODULE_LICENSE("GPL");
+MODULE_DESCRIPTION("test");
