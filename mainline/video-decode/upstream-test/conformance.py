@@ -3,7 +3,8 @@
 """On the tablet as root: the official conformance streams through the decoder, frames compared by the md5 sums that come with them.
 conformance.py FLUSTER_DIR HW_TEST DEVICE [-j N] [SUITE | SUITE:NAME]...
 Get the streams first: fluster.py download JVT-AVC_V1 JVT-FR-EXT JCT-VC-HEVC_V1 VP9-TEST-VECTORS (github.com/fluendo/fluster).
-Streams of a kind the chip does not have (extended profile, 4:2:2, 4:4:4, 10 bit) must end without "OK"."""
+Streams of a kind the chip does not have (extended profile, 4:2:2, 4:4:4, 10 bit) must end without "OK".
+WRONG: other pictures than expected, and no error. ERROR: it ended with an error, so a player can go on in software. HANGS: no end within the time limit."""
 import concurrent.futures, glob, json, os, re, subprocess, sys, tempfile
 
 SUITES = {'JVT-AVC_V1': 'h264', 'JVT-FR-EXT': 'h264', 'JCT-VC-HEVC_V1': 'hevc', 'VP9-TEST-VECTORS': 'vp9'}
@@ -45,9 +46,10 @@ def run(job):
         try: got = md.communicate(timeout=5)[0][:32]
         except subprocess.TimeoutExpired: md.kill(); got = ''
     good = last.startswith('OK') and got == v['result'].lower()
-    if known: return 'PASS' if good else 'FAIL', suite, v['name'], f"{v.get('profile') or ''}: {last}" + ('' if good or not last.startswith('OK') else ', wrong md5')
+    bad = 'WRONG' if last.startswith('OK') else 'HANGS' if last == 'HANGS' or float((re.findall(r'([\d.]+) s$', last) or [0])[0]) >= 90 else 'ERROR'
+    if known: return 'PASS' if good else bad, suite, v['name'], f"{v.get('profile') or ''}: {last}" + ('' if good or not last.startswith('OK') else ', wrong md5')
     if good: return 'EXTRA', suite, v['name'], f"{v.get('profile') or v['output_format']}: right although not expected"
-    return ('FAIL' if last.startswith('OK') or last == 'HANGS' else 'REFUSED'), suite, v['name'], f"{v.get('profile') or v['output_format']}: {last}"
+    return (bad if bad != 'ERROR' else 'REFUSED'), suite, v['name'], f"{v.get('profile') or v['output_format']}: {last}"
 
 todo = []
 for w in want:
@@ -60,4 +62,4 @@ with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         count[s, r] = count.get((s, r), 0) + 1
         if r not in ('PASS', 'REFUSED') or len(todo) < 9: print(r, s, n, note, flush=True)
 for (s, r), n in sorted(count.items()): print(f'== {s}: {n} {r}')
-sys.exit(any(r in ('FAIL', 'MISSING', 'CUT') for _, r in count))
+sys.exit(any(r in ('WRONG', 'ERROR', 'HANGS', 'MISSING', 'CUT') for _, r in count))

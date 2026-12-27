@@ -35,10 +35,22 @@ the next restart. `../share/vdec-boot/` does it at startup: a systemd service, a
 
 Checked on the tablet, frame by frame against software decoding: H.264, HEVC and VP9 at 1080p, four videos at once, five times sleep, reloading, players killed in the
 middle; seeking and size changes within a stream; v4l2-compliance with its streaming tests, 55 of 55 for each of the three; through mpv's path also with B frames in the
-right order. MPEG-4 and H.263 play with only rounding differences. Not checked: hours of playback, long sleep.
+right order. One hour with three decoders at once: 1231 videos, no error. MPEG-4 and H.263 play with only rounding differences. Not checked: long sleep.
 Known: when an HEVC stream goes from a cropped size (1080p) to one that is not cropped (720p), the firmware reports a picture 8 lines too short.
 The PC tests are `../83-check-upstream-vdec.sh` and `upstream-test/`, those for the tablet `upstream-test/hw-test.sh`. Its `features` part
 adds 33 less common streams (interlaced, many slices, lossless, hidden frames and so on): every frame exact. Formats the chip cannot decode end cleanly.
+
+The official conformance streams (`upstream-test/conformance.py`, 2026-12-26):
+
+| | streams | exact | other profile, refused | ends with an error | wrong, no error |
+|---|---|---|---|---|---|
+| H.264 | 204 | 169 | 23 | 0 | 12 |
+| HEVC | 147 | 120 | 11 | 8 | 8 |
+| VP9 | 305 | 218 | 2 | 82 | 3 |
+
+Most errors are sizes that the chip does not have (28 under 16 pixels, about 30 too large) and 26 VP9 streams that change the frame size in a way the driver cannot
+pass on. The wrong ones are listed in `../share/upstream/vdec-rfc/0000-cover-letter.txt`. They found two bugs in the driver, both fixed: VP9 in 4:2:2 and 4:4:4 and 24 of those 26 streams
+gave wrong pictures without an error. Two H.264 streams with slice groups never end.
 
 The rest of this page describes the first version.
 

@@ -44,7 +44,15 @@ Tested on the tablet, 7.4 with this series, 2026-12-26:
   B pyramid, open GOP, intra refresh, scaling matrices. HEVC: CTU sizes 16
   to 64, slices, AMP, transform skip, scaling lists, lossless. VP9: hidden
   frames, tiles, lossless, error resilient. All made with x264, x265 and
-  libvpx; the official conformance streams have not been run
+  libvpx
+- one hour with three 1080p decoders at once: 1231 streams, no error, no
+  growing memory use
+- the 656 official conformance streams of fluster, by the md5 sums that
+  come with them (JVT-AVC_V1, JVT-FR-EXT, JCT-VC-HEVC_V1,
+  VP9-TEST-VECTORS). 507 are exact, 4 of them in H.264 extended profile.
+  36 of other profiles (10 bit, 4:2:2, 4:4:4) end without a frame. 90 more
+  end with an error or without a frame, and 23 are not decoded right, see
+  below
 - 4:2:2, 4:4:4 and 10 bit end without a frame, and the next video works.
   The profile controls say what is supported
 - MPEG-4 and H.263: every frame, at least 48 dB PSNR against FFmpeg (they
@@ -59,7 +67,7 @@ IOMMU and SMI drivers, on a model that loses its registers with the power
 domain.
 
 Not tested, not known:
-- long sleep, and anything that runs for hours
+- long sleep, and more than an hour of decoding
 - HEVC, from a size with a conformance window to one without, for example
   1920x1080 to 1280x720: the firmware keeps the old window, and the reported
   picture is 8 lines short (1280x712). Its other fields are right, but they
@@ -69,7 +77,24 @@ Not tested, not known:
   on, keeps the IOMMU's domain on as well, so nothing was lost in sleep
 - what keeping these domains on costs in system sleep
 
-- 10 bit HEVC was not tried
+- conformance streams that end with an error: larger than 2560x1440 or
+  smaller than 16 pixels; VP9 that starts with an intra-only frame, or has
+  spatial layers; an HEVC stream with parameter sets that change (VPSSPSPPS_A)
+- VP9 with a new frame size that refers to frames of the old one: exact if
+  the firmware asks for new buffers. If the new frame fits into the old
+  buffers, it may go on in them with another layout instead. The driver
+  ends the stream with an error then (26 conformance streams). Is there a
+  better way?
+- conformance streams with wrong output and no error, all from what the
+  firmware reports or decodes, as far as we can tell:
+  - H.264: slice groups and SP slices (5 streams, two of them never end);
+    MR3, MR4 and MR5_TANDBERG; monochrome has no colour planes written;
+    the last 3 frames of CABASTBR3_Sony_B are not shown; the left and top
+    offset of the cropping window is missing (CVFC1)
+  - HEVC: RPS_D and NUT_A have wrong or missing frames. Six streams show
+    frames that should have been dropped (no_output_of_prior_pics_flag and
+    the like), all others in them are right
+  - VP9 with an odd size: one row or column too many
 - the firmware skips H.264 and HEVC in 4:2:2 and 4:4:4 without an error, so
   such a stream ends without a source change event
 

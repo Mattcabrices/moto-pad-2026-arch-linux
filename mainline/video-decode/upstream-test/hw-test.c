@@ -105,7 +105,7 @@ static void cap_start(void)
 	W = f.fmt.pix_mp.width; H = f.fmt.pix_mp.height; R = s.r;
 	if (W > 8192 || f.fmt.pix_mp.num_planes != 1) die("format");
 	printf("size %ux%u, picture %ux%u\n", W, H, R.width, R.height);
-	nc = buffers(CAP, c.value + 2);
+	nc = buffers(CAP, c.value + 2 + (getenv("HW_MORE") ? atoi(getenv("HW_MORE")) : 0));
 	for (int i = 0; i < nc; i++) queue(CAP, i, 0, 0, 0);
 	onoff(CAP, 1); changes++;
 }

@@ -5,7 +5,7 @@
 # IOMMU=1: with the real IOMMU and SMI drivers in between, on a model that loses its registers with the power. Needs /build/mainline/build-iocheck.
 set -euo pipefail
 export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin
-H=/mnt/c/mpad26/MotoPadArch/mainline; W=/build/mainline; L=${SRC:-$W/linux-up}; B=$W/build-upcheck; [ -z "${IOMMU:-}" ] || B=$W/build-iocheck; D=$W/${IOMMU:+io-}upcheck${NAME:-}; DTS=test${IOMMU:+-iommu}.dtsi; T=$(mktemp -d); trap 'rm -rf $T' EXIT
+H=/mnt/c/mpad26/MotoPadArch/mainline; W=/build/mainline; L=${SRC:-$W/linux-up}; B=$W/build-upcheck; [ -z "${IOMMU:-}" ] || B=$W/build-iocheck; D=$W/${IOMMU:+io-}upcheck${TAG:-}; DTS=test${IOMMU:+-iommu}.dtsi; T=$(mktemp -d); trap 'rm -rf $T' EXIT
 rm -rf $D; mkdir -p $D/m $T/r/{bin,proc,sys,dev}
 for f in $H/video-decode/upstream-test/* $H/video-decode/vdec/{vdec_msg,fake_stream}.h $H/video-decode/vcp-start/vcp_layout.h; do tr -d '\r' < $f > $D/m/${f##*/}; done
 cp $L/drivers/remoteproc/mtk_vcp.c $L/drivers/mailbox/mtk-vcp-mailbox.c $L/drivers/media/platform/mediatek/vcp-vdec/*.[ch] $D/m/
