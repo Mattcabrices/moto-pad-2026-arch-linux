@@ -46,7 +46,9 @@ Tested on the tablet, 7.4 with this series, 2026-12-26 and 27:
   tests, 55 succeeded, no warnings. It tests the default format only, so a
   preloaded library selected the other two
 - seeking (restarting one queue or both) and size changes in the stream, in
-  H.264, HEVC and VP9: every frame right, none missing. One exception below
+  H.264, HEVC and VP9: every frame right, none missing
+- 15 pairs of streams where another size or only another visible part
+  follows, plain and with both kinds of seek: every frame right
 - 33 less common streams, 64x64 to 2560x1440, every frame exact. H.264:
   constrained baseline, interlaced (MBAFF), 8 slices, 16 references,
   B pyramid, open GOP, intra refresh, scaling matrices. HEVC: CTU sizes 16
@@ -76,10 +78,6 @@ domain.
 
 Not tested, not known:
 - long sleep, and more than an hour of decoding
-- HEVC, from a size with a conformance window to one without, for example
-  1920x1080 to 1280x720: the firmware keeps the old window, and the reported
-  picture is 8 lines short (1280x712). Its other fields are right, but they
-  cannot be told from a stream that is really cropped that way
 - whether saving and restoring the secure IOMMU banks (patch 6) is needed:
   the firmware accepts the calls, but the VCP's power domain, which stays
   on, keeps the IOMMU's domain on as well, so nothing was lost in sleep
@@ -105,12 +103,17 @@ Not tested, not known:
     the like), all others in them are right
 - the firmware skips HEVC in 4:2:2 and 4:4:4 without an error, so such a
   stream ends without a source change event
-- for H.264 the driver looks at the parameter sets and the first slice header
-  itself (mtk_vcp_vdec_h264.c). The firmware decodes slice groups, SP slices
-  and monochrome wrongly without an error, so these are refused now, and it
-  leaves out the left and top offset of the cropping window. If only that
-  offset changes within a stream, the driver does not notice (not seen in
-  any stream so far)
+- for H.264 and HEVC the driver looks at the parameter sets and the first
+  slice header itself (mtk_vcp_vdec_headers.c), and for VP9 at the frame
+  header. The firmware decodes slice groups, SP slices and monochrome wrongly
+  without an error, so these are refused. And it is not reliable about the
+  visible part of the picture: it leaves out the left and top offset with
+  H.264, keeps an old conformance window with HEVC, and does not wait if a new
+  sequence has another visible part in frame buffers of the same size. The
+  driver sends the source change event for that itself, before it decodes the
+  first new frame
+- MPEG-4 and H.263: the driver does not read their headers, so there it does
+  not notice another visible part in buffers of the same size
 - the firmware rounds odd VP9 sizes up, so the driver reads the size from the
   frame header. A frame that takes its size from a reference keeps the last
   one that was read

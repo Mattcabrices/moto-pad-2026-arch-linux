@@ -283,9 +283,17 @@ static void start(struct slot *s, struct vdec_start *m)
 	struct vdec_ack a = { .h = head(VDEC_START + VDEC_ANSWER, s->cookie) };
 	struct vdec_vsi *v = vsi(s);
 	struct fake_au au = *(struct fake_au *)bus(WIN_BITSTREAM, v->dec.bs_dma);
-	bool run = false;
+	bool run = false, crop = false;
 
 	v->dec.changed = 0;
+	/* As the real one: only a hint, afterwards, if the frame buffers keep their size. It does not wait. */
+	if (au.magic == FAKE_MAGIC && (au.flags & FAKE_KEY) && s->w && (au.w != s->w || au.h != s->h) &&
+	    ALIGN(au.w, 64) == ALIGN(s->w, 64) && ALIGN(au.h, 64) == ALIGN(s->h, 64)) {
+		v->pic.pic_w = s->w = au.w;
+		v->pic.pic_h = s->h = au.h;
+		v->crop = (struct vdec_rect){ 0, 0, au.w, au.h };
+		crop = true;
+	}
 	if (m->data[0] < sizeof(au) || au.magic != FAKE_MAGIC || (au.flags & FAKE_BROKEN)) {
 		a.h.status = -1;
 	} else if (au.flags & FAKE_DIE) {
@@ -329,6 +337,8 @@ static void start(struct slot *s, struct vdec_start *m)
 		if (!decode(s, &au, v->dec.timestamp, v->dec.fb, v->dec.fb_dma[0], 0, v->pic.fb_sz[0]))
 			return;
 	}
+	if (crop && !v->dec.changed)
+		v->dec.changed = VDEC_CHG_CROP;
 	if (!run)
 		push_bs(s, v->dec.bs);		/* read with frames given ahead: only once it is decoded */
 	tell(VDEC_CH_COMMON, &a, sizeof(a));

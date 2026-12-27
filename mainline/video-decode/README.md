@@ -36,7 +36,8 @@ the next restart. `../share/vdec-boot/` does it at startup: a systemd service, a
 Checked on the tablet, frame by frame against software decoding: H.264, HEVC and VP9 at 1080p, four videos at once, five times sleep, reloading, players killed in the
 middle; seeking and size changes within a stream; v4l2-compliance with its streaming tests, 55 of 55 for each of the three; through mpv's path also with B frames in the
 right order. One hour with three decoders at once: 1231 videos, no error. MPEG-4 and H.263 play with only rounding differences. Not checked: long sleep.
-Known: when an HEVC stream goes from a cropped size (1080p) to one that is not cropped (720p), the firmware reports a picture 8 lines too short.
+Fixed on 2026-12-27: if only the visible part of the picture changed within a stream, players were not told and showed the wrong part. The driver now reads that from the headers
+itself, for H.264, HEVC and VP9. That also ends the 8 missing lines when an HEVC stream went from 1080p to 720p.
 The PC tests are `../83-check-upstream-vdec.sh` and `upstream-test/`, those for the tablet `upstream-test/hw-test.sh`. Its `features` part
 adds 33 less common streams (interlaced, many slices, lossless, hidden frames and so on): every frame exact. Formats the chip cannot decode end cleanly.
 

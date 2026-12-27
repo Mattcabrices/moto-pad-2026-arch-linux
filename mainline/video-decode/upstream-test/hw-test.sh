@@ -2,6 +2,7 @@
 # On the tablet as root, decoder loaded, hw-test (built from hw-test.c, static) next to this file: seeks, size changes, MPEG-4 and H.263.
 # hw-test.sh clips   makes the clips (once)     hw-test.sh run [h264|hevc|vp9]...     hw-test.sh old   MPEG-4 and H.263
 # hw-test.sh features [h264|hevc|vp9]...   less common streams, and formats that must be refused
+# hw-test.sh crop [h264|hevc|vp9]...   another visible part in frame buffers of the same size
 # hw-test.sh comp [h264|hevc|vp9]   v4l2-compliance with its streaming tests (needs gcc, python3)
 cd "$(dirname "$(realpath "$0")")" || exit 1; bad=0
 for v in /sys/class/video4linux/video*; do [ "$(cat "$v/name" 2>/dev/null)" != mtk-vcp-vdec ] || dev=/dev/${v##*/}; done
@@ -20,6 +21,18 @@ clips() {
 	done
 	for s in 640x480 1280x720; do clip mpeg4 $s 30 -c:v mpeg4 -g 15 -q:v 5; done
 	for s in 352x288 176x144; do clip h263 $s 30 -c:v h263 -g 15 -q:v 5; done
+}
+# Two sizes in a row, plain and with both kinds of seek. The firmware is silent if the frame buffers keep their size: the driver must notice.
+crop() {
+	local c a b x l
+	for c in "$@"; do
+		case $c in h264) l="1280x720:1278x718 1278x718:1280x720 1280x720:1280x736 1264x720:1262x718 1280x720:1264x720" ;; hevc) l="1280x720:1278x718 1278x718:1280x720 1280x720:1272x712 1280x760:1280x720 1270x700:1280x720 1920x1080:1280x720" ;;
+			vp9) l="1280x720:1278x718 1278x718:1280x720 1280x760:1280x720 1270x700:1280x720" ;; esac
+		for x in ${l//:/ }; do [ -s c-$c-$x.ref ] || case $c in h264) clip h264 $x 30 -c:v libx264 -preset veryfast -bf 3 -g 15 -x264-params aud=1:open-gop=0 ;;
+			hevc) clip hevc $x 30 -c:v libx265 -preset ultrafast -g 15 -x265-params aud=1:log-level=error:repeat-headers=1:open-gop=0 ;;
+			vp9) clip vp9 $x 30 -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -lag-in-frames 0 -auto-alt-ref 0 -g 15 ;; esac; done
+		for x in $l; do a=c-$c-${x%:*} b=c-$c-${x#*:}; t "$x" $c $a $b; t "$x, seek" $c $a@12! $b; t "$x, seek with both queues" $c $a@12= $b; done
+	done
 }
 # These two need not be exact: the standards leave the rounding open. Every frame, and at least 45 dB.
 old() {
@@ -70,16 +83,13 @@ run() {
 		a=c-$c-640x480 b=c-$c-1920x1080 d=c-$c-1280x720 p=c-$c-720x1280 o=c-$c-322x242
 		t "one size" $c $a
 		t "odd size" $c $o
-		# HEVC: the firmware keeps the crop of an earlier size if the new one has none, so there the cropped sizes (b, o) come last
-		[ $c = hevc ] && { x="$a $d $p $a $d $b $o $b"; y="$a@12! $d@5= $p@9! $a@2= $d@14! $b"; z="$a $d@1! $a $p@2= $b"; } ||
-			{ x="$a $b $d $p $a $o $b"; y="$a@12! $b@5= $d@9! $p@2= $a@14! $b"; z="$a $b@1! $a $b@2= $d"; }
+		x="$a $b $d $p $a $o $b"; y="$a@12! $b@5= $d@9! $p@2= $a@14! $b"; z="$a $b@1! $a $b@2= $d"
 		t "size changes" $c $x
 		t "seeks, bitstream queue" $c $b@3! $b@11! $b@20! $b@1! $b@7! $b
 		t "seeks, both queues" $c $b@3= $b@11= $b@20= $b@1= $b@7= $b
 		t "seeks to another size" $c $y
 		t "size change, then seek at once" $c $z
 		t "seek to where it is, 20 times" $c $(for i in $(seq 20); do echo $a@$((i % 5 + 1))!; done) $a
-		[ $c != hevc ] || { ./hw-test "$dev" hevc $b $d | grep -q "picture 1280x720" && echo "NEW: the firmware's crop bug is gone" || echo "KNOWN hevc 1080p, then 720p: picture 8 lines short (firmware)"; }
 	done
 }
 # Less common streams. "ok" must be exact; "no" is something the firmware does not decode: it must end with an error, and the next video must work.
@@ -146,5 +156,5 @@ no vp9 p2-10bit 640x480 -b:v 2M
 no vp9 p1-444 640x480 -b:v 2M
 '
 w=${1:-}; shift; [ $# -gt 0 ] || set -- h264 hevc vp9
-case $w in clips) clips; exit ;; run) run "$@" ;; old) old ;; comp) comp "$@" ;; features) features "$@" ;; *) echo "clips, run, old, comp or features"; exit 2 ;; esac
+case $w in clips) clips; exit ;; run) run "$@" ;; old) old ;; crop) crop "$@" ;; comp) comp "$@" ;; features) features "$@" ;; *) echo "clips, run, old, crop, comp or features"; exit 2 ;; esac
 [ $bad = 0 ] && echo "ALL PASS" || echo "SOMETHING FAILED"; exit $bad

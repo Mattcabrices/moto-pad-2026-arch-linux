@@ -1,4 +1,4 @@
-From e5586a3c54cc25f29b878d10c6ff668cb779d2f6 Mon Sep 17 00:00:00 2001
+From f05aa68622b169e79eb719a762c263e4a6d1263e Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 23:10:37 -0500
 Subject: [PATCH v2 2/2] iommu/mediatek: Keep the page table apart from the
@@ -16,6 +16,9 @@ attach, a runtime resume or a translation fault reads freed memory:
 
 Move the page table to struct mtk_iommu_data, and remember its address
 for each bank.
+
+The table still is not freed when the driver is removed. That is as before,
+and a table that several IOMMUs share must outlive each of them.
 
 The interrupt handler used m4u_dom for report_iommu_fault(). That was the
 domain attached first, not the one with the fault, and no master of this
@@ -38,7 +41,7 @@ Cc: Haipeng Lin <jimmie.lin@gmail.com>
  1 file changed, 34 insertions(+), 41 deletions(-)
 
 diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
-index e369e65..a08e250 100644
+index e369e651..a08e250e 100644
 --- a/drivers/iommu/mtk_iommu.c
 +++ b/drivers/iommu/mtk_iommu.c
 @@ -32,6 +32,7 @@

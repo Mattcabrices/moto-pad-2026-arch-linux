@@ -1,4 +1,4 @@
-From 9200d11b36a730bf70e12385c9a14f5b1746a6da Mon Sep 17 00:00:00 2001
+From 67f8a789cdf6fd1c79b64e845e030a8659793c08 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 20:25:56 -0500
 Subject: [RFC PATCH 09/11] media: mediatek: Add the VCP video decoder driver
@@ -33,19 +33,19 @@ Cc: Haipeng Lin <jimmie.lin@gmail.com>
  drivers/media/platform/mediatek/Makefile      |    1 +
  .../media/platform/mediatek/vcp-vdec/Kconfig  |   16 +
  .../media/platform/mediatek/vcp-vdec/Makefile |    4 +
- .../platform/mediatek/vcp-vdec/mtk_vcp_vdec.h |   71 +
- .../mediatek/vcp-vdec/mtk_vcp_vdec_drv.c      | 1907 +++++++++++++++++
+ .../platform/mediatek/vcp-vdec/mtk_vcp_vdec.h |   86 +
+ .../mediatek/vcp-vdec/mtk_vcp_vdec_drv.c      | 1928 +++++++++++++++++
  .../mediatek/vcp-vdec/mtk_vcp_vdec_fw.c       |  885 ++++++++
  .../mediatek/vcp-vdec/mtk_vcp_vdec_fw.h       |  325 +++
- .../mediatek/vcp-vdec/mtk_vcp_vdec_h264.c     |  198 ++
- 10 files changed, 3419 insertions(+)
+ .../mediatek/vcp-vdec/mtk_vcp_vdec_headers.c  |  301 +++
+ 10 files changed, 3558 insertions(+)
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/Kconfig
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/Makefile
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec.h
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_drv.c
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_fw.c
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_fw.h
- create mode 100644 drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_h264.c
+ create mode 100644 drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_headers.c
 
 diff --git a/MAINTAINERS b/MAINTAINERS
 index 8d0a0b3..3eed386 100644
@@ -115,20 +115,20 @@ index 0000000..9a609dd
 +	  be called mtk-vcp-vdec.
 diff --git a/drivers/media/platform/mediatek/vcp-vdec/Makefile b/drivers/media/platform/mediatek/vcp-vdec/Makefile
 new file mode 100644
-index 0000000..781a584
+index 0000000..79c4fa4
 --- /dev/null
 +++ b/drivers/media/platform/mediatek/vcp-vdec/Makefile
 @@ -0,0 +1,4 @@
 +# SPDX-License-Identifier: GPL-2.0-only
 +obj-$(CONFIG_VIDEO_MEDIATEK_VCP_VDEC) += mtk-vcp-vdec.o
 +
-+mtk-vcp-vdec-y := mtk_vcp_vdec_drv.o mtk_vcp_vdec_fw.o mtk_vcp_vdec_h264.o
++mtk-vcp-vdec-y := mtk_vcp_vdec_drv.o mtk_vcp_vdec_fw.o mtk_vcp_vdec_headers.o
 diff --git a/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec.h b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec.h
 new file mode 100644
-index 0000000..1e36342
+index 0000000..2ffcefa
 --- /dev/null
 +++ b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec.h
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,86 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
 + * Stateful video decoder with firmware on MediaTek's VCP
@@ -139,6 +139,7 @@ index 0000000..1e36342
 +#define _MTK_VCP_VDEC_H_
 +
 +#include <linux/types.h>
++#include <linux/videodev2.h>
 +
 +#include "mtk_vcp_vdec_fw.h"
 +
@@ -195,17 +196,31 @@ index 0000000..1e36342
 +bool mtk_vcp_vdec_is_blocked(struct mtk_vcp_vdec_session *ses);
 +void mtk_vcp_vdec_set_blocked(struct mtk_vcp_vdec_session *ses, bool blocked);
 +
-+struct v4l2_rect;
++/*
++ * mtk_vcp_vdec_headers.c: what the driver reads from the bitstream itself
++ */
++struct mtk_vcp_vdec_picture {
++	u32 width;		/* coded; 0: not known */
++	u32 height;
++	struct v4l2_rect crop;	/* the visible part */
++};
 +
-+bool mtk_vcp_vdec_h264_read(const u8 *data, u32 len, struct v4l2_rect *crop);
++struct mtk_vcp_vdec_headers {
++	struct mtk_vcp_vdec_picture sps[32];
++	u8 sps_of_pps[256];
++	struct mtk_vcp_vdec_picture now;	/* what the next frame uses */
++};
++
++bool mtk_vcp_vdec_h264_read(struct mtk_vcp_vdec_headers *h, const u8 *data, u32 len);
++void mtk_vcp_vdec_hevc_read(struct mtk_vcp_vdec_headers *h, const u8 *data, u32 len);
 +
 +#endif
 diff --git a/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_drv.c b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_drv.c
 new file mode 100644
-index 0000000..6e07ab0
+index 0000000..cc27105
 --- /dev/null
 +++ b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_drv.c
-@@ -0,0 +1,1907 @@
+@@ -0,0 +1,1928 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Stateful V4L2 video decoder with firmware on MediaTek's VCP
@@ -353,9 +368,7 @@ index 0000000..6e07ab0
 +	u32 cap_sequence;
 +	struct mtk_vcp_vdec_metadata metadata[VDEC_NUM_METADATA];
 +	u32 num_metadata;
-+	u32 vp9_width;		/* as in the last frame header that had a size */
-+	u32 vp9_height;
-+	struct v4l2_rect h264_crop;	/* as in the last sequence parameter set */
++	struct mtk_vcp_vdec_headers headers;
 +};
 +
 +static struct mtk_vcp_vdec_ctx *file_to_ctx(struct file *file)
@@ -774,24 +787,32 @@ index 0000000..6e07ab0
 +	.job_abort = mtk_vcp_vdec_job_abort,
 +};
 +
++/*
++ * The firmware leaves out the offset with H.264, rounds odd sizes up with VP9, and can keep an
++ * older window with HEVC. Better take what the headers say, if they are of this size.
++ */
 +static void fix_crop(struct mtk_vcp_vdec_ctx *ctx, struct mtk_vcp_vdec_fmt *fmt)
 +{
-+	struct v4l2_rect *crop = &fmt->crop;
++	const struct mtk_vcp_vdec_picture *pic = &ctx->headers.now;
 +
-+	/* For H.264 the size is right, but the firmware leaves out the offset. */
-+	if (ctx->codec == V4L2_PIX_FMT_H264 && !crop->left && !crop->top &&
-+	    ctx->h264_crop.width == crop->width && ctx->h264_crop.height == crop->height &&
-+	    ctx->h264_crop.left + crop->width <= fmt->width &&
-+	    ctx->h264_crop.top + crop->height <= fmt->height)
-+		*crop = ctx->h264_crop;
++	if (pic->width && pic->width <= fmt->width && fmt->width - pic->width < 64 &&
++	    pic->height <= fmt->height && fmt->height - pic->height < 64)
++		fmt->crop = pic->crop;
++}
 +
-+	/* Only if it is the size that the firmware has rounded up */
-+	if (ctx->codec != V4L2_PIX_FMT_VP9 ||
-+	    round_up(ctx->vp9_width, 2) != round_up(crop->width, 2) ||
-+	    round_up(ctx->vp9_height, 2) != round_up(crop->height, 2))
-+		return;
-+	crop->width = ctx->vp9_width;
-+	crop->height = ctx->vp9_height;
++/*
++ * The firmware only asks for a new format if the frame buffers get another size. Userspace has to
++ * know about every other visible part too, and before the first frame that has it.
++ */
++static bool crop_changed(struct mtk_vcp_vdec_ctx *ctx)
++{
++	const struct mtk_vcp_vdec_picture *pic = &ctx->headers.now;
++	bool h264 = ctx->codec == V4L2_PIX_FMT_H264;
++
++	return ctx->have_header && pic->width &&
++	       ALIGN(pic->width, h264 ? 16 : 64) == ctx->fmt.width &&
++	       ALIGN(pic->height, h264 ? 32 : 64) == ctx->fmt.height &&
++	       !v4l2_rect_equal(&pic->crop, &ctx->fmt.crop);
 +}
 +
 +static bool read_fmt(struct mtk_vcp_vdec_ctx *ctx, struct mtk_vcp_vdec_fmt *fmt)
@@ -991,8 +1012,6 @@ index 0000000..6e07ab0
 +	}
 +	if (changed & VDEC_CHANGED_RESOLUTION)
 +		ctx->new_header = true;		/* for the next job */
-+	else if (ctx->have_header)
-+		fix_crop(ctx, &ctx->fmt);
 +}
 +
 +struct vp9_bits {
@@ -1019,14 +1038,14 @@ index 0000000..6e07ab0
 + * the profiles that it would decode to garbage, and tell odd sizes. It rounds them up.
 + * Return: whether the profile is supported
 + */
-+static bool vp9_read_header(struct mtk_vcp_vdec_ctx *ctx, struct vb2_buffer *vb)
++static bool vp9_read_header(struct mtk_vcp_vdec_headers *h, const u8 *data, u32 len)
 +{
-+	struct vp9_bits b = { vb2_plane_vaddr(vb, 0), vb2_get_plane_payload(vb, 0) };
++	struct vp9_bits b = { data, len };
 +	bool inter, show, resilient, intra_only;
 +	u32 width, height;
 +	int i;
 +
-+	if (!b.data || vp9_get(&b, 2) != 2)	/* the firmware refuses other data */
++	if (vp9_get(&b, 2) != 2)	/* the firmware refuses other data */
 +		return true;
 +	if (vp9_get(&b, 2))			/* profile */
 +		return false;
@@ -1059,9 +1078,7 @@ index 0000000..6e07ab0
 +	if (b.pos > b.len * 8)
 +		return true;
 +
-+	guard(mutex)(&ctx->state_lock);
-+	ctx->vp9_width = width;
-+	ctx->vp9_height = height;
++	h->now = (struct mtk_vcp_vdec_picture){ width, height, { 0, 0, width, height } };
 +	return true;
 +}
 +
@@ -1081,17 +1098,29 @@ index 0000000..6e07ab0
 +	       fmt.height != ctx->fmt.height;
 +}
 +
-+static bool h264_read_header(struct mtk_vcp_vdec_ctx *ctx, struct vb2_buffer *vb)
++/* Return: whether the driver knows of nothing that the firmware would decode to garbage */
++static bool read_headers(struct mtk_vcp_vdec_ctx *ctx, struct vb2_buffer *vb)
 +{
 +	const u8 *data = vb2_plane_vaddr(vb, 0);
++	u32 len = vb2_get_plane_payload(vb, 0);
 +
-+	guard(mutex)(&ctx->state_lock);
-+	return !data || mtk_vcp_vdec_h264_read(data, vb2_get_plane_payload(vb, 0),
-+					       &ctx->h264_crop);
++	lockdep_assert_held(&ctx->state_lock);
++	if (!data)
++		return true;
++	switch (ctx->codec) {
++	case V4L2_PIX_FMT_H264:
++		return mtk_vcp_vdec_h264_read(&ctx->headers, data, len);
++	case V4L2_PIX_FMT_HEVC:
++		mtk_vcp_vdec_hevc_read(&ctx->headers, data, len);
++		return true;
++	case V4L2_PIX_FMT_VP9:
++		return vp9_read_header(&ctx->headers, data, len);
++	}
++	return true;
 +}
 +
 +static void decode(struct mtk_vcp_vdec_ctx *ctx, struct mtk_vcp_vdec_buf *src,
-+		   struct mtk_vcp_vdec_buf *dst)
++		   struct mtk_vcp_vdec_buf *dst, bool supported)
 +{
 +	struct vb2_buffer *vb = &src->m2m.vb.vb2_buf;
 +	struct mtk_vcp_vdec_frame frame;
@@ -1099,8 +1128,7 @@ index 0000000..6e07ab0
 +	int ret;
 +
 +	ret = send_params(ctx);
-+	if (!ret && ((ctx->codec == V4L2_PIX_FMT_VP9 && !vp9_read_header(ctx, vb)) ||
-+		     (ctx->codec == V4L2_PIX_FMT_H264 && !h264_read_header(ctx, vb)))) {
++	if (!ret && !supported) {
 +		changed = VDEC_CHANGED_UNSUPPORTED;
 +	} else if (!ret) {
 +		if (dst)
@@ -1140,6 +1168,7 @@ index 0000000..6e07ab0
 +	struct mtk_vcp_vdec_ctx *ctx = container_of(work, struct mtk_vcp_vdec_ctx, decode_work);
 +	enum { NOTHING, HEADER, DRAIN, DECODE } what = NOTHING;
 +	struct mtk_vcp_vdec_buf *src = NULL, *dst = NULL;
++	bool supported = true;
 +
 +	scoped_guard(mutex, &ctx->state_lock) {
 +		if (!can_run(ctx))
@@ -1158,9 +1187,15 @@ index 0000000..6e07ab0
 +			break;
 +		}
 +
++		src = to_vdec_buf(v4l2_m2m_next_src_buf(ctx->fh.m2m_ctx));
++		supported = read_headers(ctx, &src->m2m.vb.vb2_buf);
++		if (supported && crop_changed(ctx)) {
++			ctx->new_header = true;	/* for the next job, like one of the firmware */
++			break;
++		}
++
 +		what = DECODE;
 +		ctx->decoding = true;
-+		src = to_vdec_buf(v4l2_m2m_next_src_buf(ctx->fh.m2m_ctx));
 +		src->in_fw = true;
 +		src->returned = false;
 +		save_metadata(ctx, &src->m2m.vb);
@@ -1175,7 +1210,7 @@ index 0000000..6e07ab0
 +	else if (what == DRAIN)
 +		drain(ctx);
 +	else if (what == DECODE)
-+		decode(ctx, src, dst);
++		decode(ctx, src, dst, supported);
 +
 +	v4l2_m2m_job_finish(ctx->vdec->m2m_dev, ctx->fh.m2m_ctx);
 +	ctx_continue(ctx);
@@ -1301,6 +1336,7 @@ index 0000000..6e07ab0
 +		ctx->format_change = false;
 +		ctx->new_header = false;
 +		ctx->update_params = false;
++		memset(&ctx->headers, 0, sizeof(ctx->headers));
 +	}
 +	if (old)
 +		mtk_vcp_vdec_close(old);
@@ -3335,16 +3371,16 @@ index 0000000..9805155
 +static_assert(sizeof(struct vdec_mem_op) == sizeof_field(struct vdec_msg, data));
 +
 +#endif
-diff --git a/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_h264.c b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_h264.c
+diff --git a/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_headers.c b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_headers.c
 new file mode 100644
-index 0000000..40fd10e
+index 0000000..1c6d55b
 --- /dev/null
-+++ b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_h264.c
-@@ -0,0 +1,198 @@
++++ b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_headers.c
+@@ -0,0 +1,301 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
-+ * A look at the H.264 headers, for what the firmware gets wrong without an error: some features
-+ * that it does not have, and where the visible part of the picture is.
++ * A look at the H.264 and HEVC headers, for what the firmware gets wrong without an error: some
++ * features that it does not have, and where the visible part of the picture is.
 + *
 + * Copyright (C) 2026 Matt Cabrices
 + */
@@ -3354,11 +3390,12 @@ index 0000000..40fd10e
 +
 +#include "mtk_vcp_vdec.h"
 +
-+#define H264_MAX_SEARCH		4096	/* bytes; the parameter sets come first */
++#define NAL_MAX_SEARCH		4096	/* bytes; the parameter sets come first */
 +
 +enum { H264_SLICE = 1, H264_PARTITION_A = 2, H264_IDR = 5, H264_SPS = 7, H264_PPS = 8 };
++enum { HEVC_IRAP_FIRST = 16, HEVC_IRAP_LAST = 23, HEVC_VCL_LAST = 31, HEVC_SPS = 33, HEVC_PPS };
 +
-+struct h264_bits {
++struct nal_bits {
 +	const u8 *data;
 +	u32 len;
 +	u32 zeroes;		/* before this byte */
@@ -3367,7 +3404,7 @@ index 0000000..40fd10e
 +};
 +
 +/* Zeroes after the end */
-+static u32 h264_bit(struct h264_bits *b)
++static u32 nal_bit(struct nal_bits *b)
 +{
 +	if (!b->left) {
 +		if (b->len > 1 && b->zeroes >= 2 && *b->data == 3) {	/* emulation prevention */
@@ -3386,37 +3423,65 @@ index 0000000..40fd10e
 +	return (b->byte >> --b->left) & 1;
 +}
 +
-+static u32 h264_get(struct h264_bits *b, u32 num)
++static u32 nal_get(struct nal_bits *b, u32 num)
 +{
 +	u32 val = 0;
 +
 +	while (num--)
-+		val = val << 1 | h264_bit(b);
++		val = val << 1 | nal_bit(b);
 +	return val;
 +}
 +
-+static u32 h264_ue(struct h264_bits *b)
++static u32 nal_ue(struct nal_bits *b)
 +{
 +	u32 num = 0;
 +
-+	while (num < 31 && !h264_bit(b))
++	while (num < 31 && !nal_bit(b))
 +		num++;
-+	return (1U << num) - 1 + h264_get(b, num);
++	return (1U << num) - 1 + nal_get(b, num);
 +}
 +
-+static s32 h264_se(struct h264_bits *b)
++static s32 nal_se(struct nal_bits *b)
 +{
-+	u32 val = h264_ue(b);
++	u32 val = nal_ue(b);
 +
 +	return val & 1 ? (s32)(val / 2 + 1) : -(s32)(val / 2);
 +}
 +
-+static void h264_skip_scaling_list(struct h264_bits *b, u32 size)
++/* The offsets are in luma samples. @pic keeps width 0 if this cannot be right. */
++static void set_picture(struct mtk_vcp_vdec_picture *pic, u32 width, u32 height,
++			u32 left, u32 right, u32 top, u32 bottom)
++{
++	if (!width || !height || left >= width || right >= width || left + right >= width ||
++	    top >= height || bottom >= height || top + bottom >= height)
++		return;
++	pic->width = width;
++	pic->height = height;
++	pic->crop.left = left;
++	pic->crop.top = top;
++	pic->crop.width = width - left - right;
++	pic->crop.height = height - top - bottom;
++}
++
++static void set_pps(struct mtk_vcp_vdec_headers *h, u32 pps, u32 sps)
++{
++	if (pps < ARRAY_SIZE(h->sps_of_pps) && sps < ARRAY_SIZE(h->sps))
++		h->sps_of_pps[pps] = sps;
++}
++
++/* Parameter sets can be sent long before they are used. A new sequence starts with @first. */
++static void use_pps(struct mtk_vcp_vdec_headers *h, u32 pps, bool first)
++{
++	if (pps < ARRAY_SIZE(h->sps_of_pps) && (first || !h->now.width))
++		h->now = h->sps[h->sps_of_pps[pps]];
++}
++
++static void h264_skip_scaling_list(struct nal_bits *b, u32 size)
 +{
 +	s32 last = 8, next = 8;
 +
 +	while (size-- && next) {
-+		next = (last + h264_se(b)) & 255;
++		next = (last + nal_se(b)) & 255;
 +		if (next)
 +			last = next;
 +	}
@@ -3433,84 +3498,84 @@ index 0000000..40fd10e
 +}
 +
 +/* Return: whether the format is 4:2:0 with 8 bit */
-+static bool h264_read_sps(struct h264_bits *b, struct v4l2_rect *crop)
++static bool h264_read_sps(struct nal_bits *b, struct mtk_vcp_vdec_headers *h)
 +{
++	struct mtk_vcp_vdec_picture *pic;
 +	u32 left = 0, right = 0, top = 0, bottom = 0;
-+	u32 i, num, width, height, frame_only, unit;
-+	u32 profile = h264_get(b, 8);
++	u32 i, id, num, width, height, frame_only, unit;
++	u32 profile = nal_get(b, 8);
 +
-+	h264_get(b, 16);			/* constraints, level */
-+	h264_ue(b);				/* id */
++	nal_get(b, 16);			/* constraints, level */
++	id = nal_ue(b);
++	if (id >= ARRAY_SIZE(h->sps))
++		return true;			/* broken */
++	pic = &h->sps[id];
++	pic->width = 0;
 +	if (h264_has_chroma_format(profile)) {
-+		if (h264_ue(b) != 1)		/* monochrome too: the colours are not written */
++		if (nal_ue(b) != 1)		/* monochrome too: the colours are not written */
 +			return false;
-+		if (h264_ue(b) || h264_ue(b))	/* bit depth - 8 */
++		if (nal_ue(b) || nal_ue(b))	/* bit depth - 8 */
 +			return false;
-+		h264_get(b, 1);
-+		if (h264_get(b, 1))
++		nal_get(b, 1);
++		if (nal_get(b, 1))
 +			for (i = 0; i < 8; i++)
-+				if (h264_get(b, 1))
++				if (nal_get(b, 1))
 +					h264_skip_scaling_list(b, i < 6 ? 16 : 64);
 +	}
-+	h264_ue(b);				/* log2_max_frame_num */
-+	switch (h264_ue(b)) {			/* pic_order_cnt_type */
++	nal_ue(b);				/* log2_max_frame_num */
++	switch (nal_ue(b)) {			/* pic_order_cnt_type */
 +	case 0:
-+		h264_ue(b);
++		nal_ue(b);
 +		break;
 +	case 1:
-+		h264_get(b, 1);
-+		h264_se(b);
-+		h264_se(b);
-+		num = h264_ue(b);
++		nal_get(b, 1);
++		nal_se(b);
++		nal_se(b);
++		num = nal_ue(b);
 +		if (num > 255)
 +			return true;		/* broken */
 +		while (num--)
-+			h264_se(b);
++			nal_se(b);
 +		break;
 +	}
-+	h264_ue(b);				/* max_num_ref_frames */
-+	h264_get(b, 1);
-+	width = h264_ue(b);
-+	height = h264_ue(b);
-+	frame_only = h264_get(b, 1);
++	nal_ue(b);				/* max_num_ref_frames */
++	nal_get(b, 1);
++	width = nal_ue(b);
++	height = nal_ue(b);
++	frame_only = nal_get(b, 1);
 +	if (!frame_only)
-+		h264_get(b, 1);
-+	h264_get(b, 1);
++		nal_get(b, 1);
++	nal_get(b, 1);
 +	if (width >= 1024 || height >= 1024)
 +		return true;			/* larger than the firmware can do */
 +	width = (width + 1) * 16;
 +	height = (height + 1) * 16 * (2 - frame_only);
-+	if (h264_get(b, 1)) {
-+		left = h264_ue(b);
-+		right = h264_ue(b);
-+		top = h264_ue(b);
-+		bottom = h264_ue(b);
++	if (nal_get(b, 1)) {
++		left = nal_ue(b);
++		right = nal_ue(b);
++		top = nal_ue(b);
++		bottom = nal_ue(b);
 +	}
 +	unit = 2 * (2 - frame_only);
-+	if (left >= width || right >= width || (left + right) * 2 >= width ||
-+	    top >= height || bottom >= height || (top + bottom) * unit >= height)
-+		return true;
-+	crop->left = left * 2;
-+	crop->top = top * unit;
-+	crop->width = width - (left + right) * 2;
-+	crop->height = height - (top + bottom) * unit;
++	if (max(left, right) < width && max(top, bottom) < height)
++		set_picture(pic, width, height, left * 2, right * 2, top * unit, bottom * unit);
 +	return true;
 +}
 +
 +/**
 + * mtk_vcp_vdec_h264_read() - look at the headers before the first slice, and at its type
++ * @h: what is known from earlier ones, updated
 + * @data: the access unit
 + * @len: its length
-+ * @crop: where the visible part is, if there is a sequence parameter set
 + *
 + * Return: false for something that the firmware would decode wrongly without an error
 + */
-+bool mtk_vcp_vdec_h264_read(const u8 *data, u32 len, struct v4l2_rect *crop)
++bool mtk_vcp_vdec_h264_read(struct mtk_vcp_vdec_headers *h, const u8 *data, u32 len)
 +{
-+	u32 i, type, zeroes = 0;
++	u32 i, id, type, zeroes = 0;
 +
-+	for (i = 0; i + 1 < min(len, H264_MAX_SEARCH); i++) {
-+		struct h264_bits b = { data + i + 2, len - i - 2 };
++	for (i = 0; i + 1 < min(len, NAL_MAX_SEARCH); i++) {
++		struct nal_bits b = { data + i + 2, len - i - 2 };
 +
 +		if (data[i] != 1 || zeroes < 2) {
 +			zeroes = data[i] ? 0 : zeroes + 1;
@@ -3519,25 +3584,99 @@ index 0000000..40fd10e
 +		zeroes = 0;
 +		switch (data[i + 1] & 31) {
 +		case H264_SPS:
-+			if (!h264_read_sps(&b, crop))
++			if (!h264_read_sps(&b, h))
 +				return false;
 +			break;
 +		case H264_PPS:
-+			h264_ue(&b);
-+			h264_ue(&b);
-+			h264_get(&b, 2);
-+			if (h264_ue(&b))	/* slice groups */
++			id = nal_ue(&b);
++			set_pps(h, id, nal_ue(&b));
++			nal_get(&b, 2);
++			if (nal_ue(&b))	/* slice groups */
 +				return false;
 +			break;
 +		case H264_SLICE:
 +		case H264_PARTITION_A:
 +		case H264_IDR:
-+			h264_ue(&b);
-+			type = h264_ue(&b) % 5;
++			nal_ue(&b);
++			type = nal_ue(&b) % 5;
++			use_pps(h, nal_ue(&b), (data[i + 1] & 31) == H264_IDR);
 +			return type < 3;	/* not SP or SI */
 +		}
 +	}
 +	return true;
++}
++
++static void hevc_read_sps(struct nal_bits *b, struct mtk_vcp_vdec_headers *h)
++{
++	u32 left = 0, right = 0, top = 0, bottom = 0;
++	u32 i, id, layers, width, height, present;
++
++	nal_get(b, 4);				/* video parameter set */
++	layers = nal_get(b, 3);			/* temporal, - 1 */
++	nal_get(b, 1);
++	nal_get(b, 88);				/* profile */
++	nal_get(b, 8);				/* level */
++	if (layers) {
++		present = nal_get(b, 16);	/* 2 bits each: has a profile, has a level */
++		for (i = 0; i < layers; i++, present <<= 2) {
++			if (present & BIT(15))
++				nal_get(b, 88);
++			if (present & BIT(14))
++				nal_get(b, 8);
++		}
++	}
++	id = nal_ue(b);
++	if (id >= ARRAY_SIZE(h->sps))
++		return;
++	h->sps[id].width = 0;
++	if (nal_ue(b) != 1)			/* not 4:2:0 */
++		return;
++	width = nal_ue(b);
++	height = nal_ue(b);
++	if (nal_get(b, 1)) {
++		left = nal_ue(b);
++		right = nal_ue(b);
++		top = nal_ue(b);
++		bottom = nal_ue(b);
++	}
++	if (max(width, height) <= 16384 && max(left, right) < width && max(top, bottom) < height)
++		set_picture(&h->sps[id], width, height, left * 2, right * 2, top * 2, bottom * 2);
++}
++
++/**
++ * mtk_vcp_vdec_hevc_read() - look at the headers before the first slice
++ * @h: what is known from earlier ones, updated
++ * @data: the access unit
++ * @len: its length
++ */
++void mtk_vcp_vdec_hevc_read(struct mtk_vcp_vdec_headers *h, const u8 *data, u32 len)
++{
++	u32 i, id, type, zeroes = 0;
++
++	for (i = 0; i + 2 < min(len, NAL_MAX_SEARCH); i++) {
++		struct nal_bits b = { data + i + 3, len - i - 3 };
++		bool irap;
++
++		if (data[i] != 1 || zeroes < 2) {
++			zeroes = data[i] ? 0 : zeroes + 1;
++			continue;
++		}
++		zeroes = 0;
++		if (data[i + 1] & 0x81 || data[i + 2] >> 3 || !(data[i + 2] & 7))
++			continue;		/* another layer, or not a header */
++		type = data[i + 1] >> 1 & 63;
++		if (type == HEVC_SPS) {
++			hevc_read_sps(&b, h);
++		} else if (type == HEVC_PPS) {
++			id = nal_ue(&b);
++			set_pps(h, id, nal_ue(&b));
++		} else if (type <= HEVC_VCL_LAST) {
++			irap = type >= HEVC_IRAP_FIRST && type <= HEVC_IRAP_LAST;
++			nal_get(&b, irap ? 2 : 1);
++			use_pps(h, nal_ue(&b), irap);
++			return;
++		}
++	}
 +}
 -- 
 2.98.0

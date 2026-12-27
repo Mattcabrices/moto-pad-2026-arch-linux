@@ -165,7 +165,9 @@ static void dec_close(struct dec *d)
 
 static int cmd(struct dec *d, int c) { struct v4l2_decoder_cmd x = { .cmd = c }; return ioctl(d->fd, VIDIOC_DECODER_CMD, &x) ? -errno : 0; }
 
-static uint8_t header[64];	/* real H.264 headers behind each fake access unit */
+static uint8_t header[64], header2[64];	/* real headers behind each fake access unit; the second from frame crop_from on */
+static int crop_from;
+static struct v4l2_rect crops[2];
 
 static int feed(struct dec *d, const struct fake_au *au)	/* 1: no room now */
 {
@@ -175,7 +177,7 @@ static int feed(struct dec *d, const struct fake_au *au)	/* 1: no room now */
 		return 1;
 	i = d->free_out[--d->nfree];
 	*(struct fake_au *)d->out[i].p = *au;
-	memcpy(d->out[i].p + sizeof(*au), header, sizeof(header));
+	memcpy(d->out[i].p + sizeof(*au), crop_from && (int)au->id >= crop_from ? header2 : header, sizeof(header));
 	return queue(d, OUT, i, 200, ts(au->id));
 }
 
@@ -199,6 +201,12 @@ static int frame(struct dec *d, struct v4l2_buffer *b, unsigned bytes)
 		return say(d, "frame of %u bytes, starts as %llu, ends as %llu", bytes, (unsigned long long)id, (unsigned long long)end);
 	if (t.tv_sec != b->timestamp.tv_sec || t.tv_usec != b->timestamp.tv_usec)
 		return say(d, "frame %llu has time %lld.%06lld", (unsigned long long)id, (long long)b->timestamp.tv_sec, (long long)b->timestamp.tv_usec);
+	if (crop_from) {
+		struct v4l2_rect *c = &crops[(int)id >= crop_from];
+
+		if (d->vx != c->left || d->vy != c->top || d->vw != c->width || d->vh != c->height)
+			return say(d, "frame %d comes with visible part %ux%u at %d,%d", (int)id, d->vw, d->vh, d->vx, d->vy);
+	}
 	if ((int)id >= d->min_id && d->ngot < MAXF)
 		d->got[d->ngot++] = id;
 	return 0;
@@ -546,7 +554,7 @@ static void t_headers(void)
 	static const struct { int chroma, groups, slice; const char *what; } bad[] = {
 		{ 0, 0, 7, "monochrome" }, { 2, 0, 7, "4:2:2" }, { 1, 1, 7, "slice groups" }, { 1, 0, 3, "SP slices" } };
 	struct dec d;
-	int n = make(A, 0, 20, 1270, 700), ok;
+	int n = make(A, 0, 20, 1280, 720), ok;	/* the coded size, as the firmware sees it */
 
 	headers(1, 0, 7);
 	ok = !dec_open(&d, V4L2_PIX_FMT_H264, 1270, 700) && !stream(&d, OUT, 1) && !play(&d, A, n, 1) && !expect(&d, 0, 20, NULL, 0);
@@ -566,6 +574,62 @@ static void t_headers(void)
 	}
 	memset(header, 0, sizeof(header));
 	result(ok, "H.264 headers: cropping offset, and errors for what the chip does not have", &d);
+	dec_close(&d);
+}
+
+/* 1280x768, and of it only @c */
+static void crop_headers(int hevc, const struct v4l2_rect *c)
+{
+	int l = c->left / 2, r = (1280 - c->left - c->width) / 2, t = c->top / 2, b = (768 - c->top - c->height) / 2;
+
+	memset(header, 0, sizeof(header));
+	hbits = 0;
+	if (!hevc) {
+		nal(7); put(100, 8); put(31, 24 - 8); ue(3); ue(1); ue(0); ue(0); put(0, 2);
+		ue(0); ue(2); ue(1); put(0, 1); ue(79); ue(47); put(1, 1); put(1, 1); put(1, 1); ue(l); ue(r); ue(t); ue(b); put(1, 2);
+		nal(8); ue(5); ue(3); put(0, 2); ue(0); put(1, 1);
+		nal(5); ue(0); ue(7); ue(5); put(1, 1);
+		return;
+	}
+	put(0, 8); put(1, 24); put(33 << 1, 8); put(1, 8);
+	put(0, 4); put(1, 3); put(1, 1);
+	for (int i = 0; i < 12; i++) put(0x11, 8);			/* profile, level */
+	put(3, 2); put(0, 14); for (int i = 0; i < 12; i++) put(0x11, 8);	/* of the first temporal layer */
+	ue(3); ue(1); ue(1280); ue(768); put(1, 1); ue(l); ue(r); ue(t); ue(b); put(1, 1);
+	hbits = (hbits + 7) / 8 * 8; put(0, 8); put(1, 24); put(34 << 1, 8); put(1, 8); ue(5); ue(3); put(1, 1);
+	hbits = (hbits + 7) / 8 * 8; put(0, 8); put(1, 24); put(19 << 1, 8); put(1, 8); put(2, 2); ue(5); put(1, 1);
+}
+
+/* Another visible part in buffers of the same size: the old frames, then an event, then the new ones. Also with a seek at that place. */
+static void t_crop(int hevc)
+{
+	static const struct v4l2_rect r[4] = { { 0, 0, 1280, 720 }, { 0, 0, 1278, 718 }, { 0, 0, 1280, 768 }, { 6, 4, 1270, 764 } };
+	struct dec d;
+	int ok = 1;
+
+	for (int i = 0; ok && i < 8; i++) {
+		int seek = i / 4, n;
+
+		crops[0] = r[i % 4]; crops[1] = r[(i + 1) % 4]; crop_from = 24;
+		crop_headers(hevc, &crops[1]); memcpy(header2, header, sizeof(header));
+		crop_headers(hevc, &crops[0]);
+		n = make(A, 0, 48, crops[0].width, crops[0].height);
+		for (int k = 0; k < n; k++)
+			if (A[k].id >= 24) { A[k].w = crops[1].width; A[k].h = crops[1].height; }
+		ok = !dec_open(&d, hevc ? V4L2_PIX_FMT_HEVC : V4L2_PIX_FMT_H264, 1280, 720) && !stream(&d, OUT, 1);
+		if (seek) {
+			d.min_id = 24;
+			ok = ok && !play(&d, A, 15, 0) && !stream(&d, OUT, 0) && !stream(&d, OUT, 1) && !play(&d, A + 24, 24, 1) && !expect(&d, 24, 24, NULL, 0);
+		} else {
+			ok = ok && !play(&d, A, n, 1) && !expect(&d, 0, 48, NULL, 0);
+		}
+		if (ok && d.restarts != 2) { ok = 0; say(&d, "%d frame formats, not 2", d.restarts); }
+		if (ok && i < 7)
+			dec_close(&d);
+	}
+	crop_from = 0;
+	memset(header, 0, sizeof(header));
+	result(ok, hevc ? "HEVC: only the visible part changes" : "H.264: only the visible part changes", &d);
 	dec_close(&d);
 }
 
@@ -714,6 +778,8 @@ int main(int c, char **v)
 		if (!ahead)
 			t_unsupported(1);
 		t_headers();
+		t_crop(0);
+		t_crop(1);
 		t_export();
 		t_five();
 	} else {
