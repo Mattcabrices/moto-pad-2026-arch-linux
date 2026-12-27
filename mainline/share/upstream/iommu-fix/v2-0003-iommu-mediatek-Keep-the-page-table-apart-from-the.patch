@@ -1,4 +1,4 @@
-From 26b32e5a44c78d0c7a34a6beaf39e7bb45fa8805 Mon Sep 17 00:00:00 2001
+From 0ef658a7fd1d8041695abb4fbf87f2cc999bcbca Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 23:10:37 -0500
 Subject: [PATCH v2 3/3] iommu/mediatek: Keep the page table apart from the
@@ -26,9 +26,10 @@ IOMMU sets a fault handler. Call the tracepoint directly instead, and
 always print the fault.
 
 Found by reading the code, and reproduced under QEMU with KASAN, by
-removing the first device and adding it again. An MT6835 tablet runs with
-it (display, video decoder, system sleep), but its first device, the
-display, was never removed there.
+removing the first device and adding it again. On an MT6835 tablet with
+this change, the devices of the display, which are the first ones, were
+removed and added again four times. The video decoder went on working in
+between, and the display came back.
 
 Found and written with Claude (Anthropic), which also wrote this
 changelog.

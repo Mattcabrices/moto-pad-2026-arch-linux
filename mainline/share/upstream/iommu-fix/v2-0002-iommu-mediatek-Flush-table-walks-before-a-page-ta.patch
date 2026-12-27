@@ -1,4 +1,4 @@
-From 8486a2cf811fe325a8fe2856649471864e3410e2 Mon Sep 17 00:00:00 2001
+From d9e1222f8fc72490fcefea30a45561cc75b84b54 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sun, 27 Dec 2026 17:45:02 -0500
 Subject: [PATCH v2 2/3] iommu/mediatek: Flush table walks before a page table
@@ -21,7 +21,8 @@ without this patch, for both cases, and nothing with it. It is not known
 how long the real hardware holds on to such an entry, and no fault was
 seen that is known to come from this.
 An MT6835 tablet runs with this change (display, video decoder, system
-sleep).
+sleep). 4000 tables were freed there with the display on, while two videos
+played without a wrong frame.
 
 Found by Gemini 4 Neon (Google) in a review. Patch, test and changelog
 written with Claude (Anthropic).
