@@ -2,11 +2,11 @@
 
 By Matt Cabrices, for the Moto Pad 2026 (MT6835) on
 [jimmielin/xt2575-mainline-linux](https://github.com/jimmielin/xt2575-mainline-linux). Written with Claude (Anthropic); each patch says so.
-Nothing here has been sent to the kernel mailing lists yet. Status of 2026-12-26:
+Only `iommu-fix/` has been sent to the kernel mailing lists so far. Status of 2026-12-26:
 
 | Folder | What it is | Status |
 |---|---|---|
-| `iommu-fix/` | A use-after-free in mainline's MediaTek IOMMU driver | Signed off. Stands alone, applies to master and linux-next. Next to be sent |
+| `iommu-fix/` | A use-after-free in mainline's MediaTek IOMMU driver | **Sent to the kernel mailing lists on 2026-12-26 (v1).** Waiting for review |
 | `usb-dts/` | The USB stall fix: one line, `mediatek,pre-emphasis = <3>` | For the tablet's board file, on top of jimmielin's tree without its patches 0296 to 0298 |
 | `usb/` | A new property for the receiver squelch threshold | **Held back.** Pre-emphasis alone fixes the stall, so there is no proof yet that a board needs this |
 | `vdec-rfc/` | The hardware video decoder, 11 patches and a cover letter | Runs on the tablet. A draft for discussion; needs the MT6835 basics in mainline first |
