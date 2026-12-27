@@ -1,0 +1,75 @@
+From 20679d402aed51f99e9b308cf5f6dd1af6066058 Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <mattcabrices@gmail.com>
+Date: Sun, 27 Dec 2026 16:35:47 -0500
+Subject: [PATCH] iommu/mediatek: Flush table walks before a page table is
+ freed
+
+io-pgtable-arm-v7s frees a second-level table when the whole 1 MiB behind
+it is unmapped, or when a block takes the place of an empty table. Before
+that, it calls io_pgtable_tlb_flush_walk(), so that the hardware lets go of
+the table. This driver has no flush operations any more, so nothing
+happens there, and the flush in iotlb_sync() or iotlb_sync_map() comes
+after the table was freed. Until then, a table walk can read memory that
+belongs to somebody else, and use it as page table entries.
+
+Add tlb_flush_walk() again. It costs nothing for other unmaps. Skip banks
+that are not initialized yet, as the flush waits for an answer.
+
+Found by reading the code. In QEMU, with a modelled IOMMU that keeps the
+first-level entry until it is flushed, KASAN reports the use after free
+without this patch, for both cases, and nothing with it. It is not known
+how long the real hardware holds on to such an entry, and no fault was
+seen that is known to come from this.
+
+Fixes: 0954d61a59e3 ("iommu/mediatek: Remove the tlb-ops for v7s")
+Found by Gemini 4 Neon (Google) in a review. Patch, test and changelog
+written with Claude (Anthropic).
+
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
+---
+ drivers/iommu/mtk_iommu.c | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
+index 0e03959..925c83e 100644
+--- a/drivers/iommu/mtk_iommu.c
++++ b/drivers/iommu/mtk_iommu.c
+@@ -651,6 +651,27 @@ static int mtk_iommu_config(struct mtk_iommu_data *data, struct device *dev,
+ 	return ret;
+ }
+ 
++/* A page table is about to be freed. Must not sleep. */
++static void mtk_iommu_tlb_flush_walk(unsigned long iova, size_t size,
++				     size_t granule, void *cookie)
++{
++	struct mtk_iommu_data *data = cookie;
++	const struct mtk_iommu_plat_data *plat_data = data->plat_data;
++	int i;
++
++	for (i = 0; i < plat_data->banks_num; i++) {
++		/* With several banks, some may not be initialized yet. */
++		if (!plat_data->banks_enable[i] ||
++		    (plat_data->banks_num > 1 && !data->bank[i].m4u_dom))
++			continue;
++		mtk_iommu_tlb_flush_range_sync(iova, size, &data->bank[i]);
++	}
++}
++
++static const struct iommu_flush_ops mtk_iommu_flush_ops = {
++	.tlb_flush_walk = mtk_iommu_tlb_flush_walk,
++};
++
+ static int mtk_iommu_domain_finalise(struct mtk_iommu_domain *dom,
+ 				     struct mtk_iommu_data *data,
+ 				     unsigned int region_id)
+@@ -672,6 +693,7 @@ static int mtk_iommu_domain_finalise(struct mtk_iommu_domain *dom,
+ 			IO_PGTABLE_QUIRK_ARM_MTK_EXT,
+ 		.pgsize_bitmap = dom->domain.pgsize_bitmap,
+ 		.ias = MTK_IOMMU_HAS_FLAG(data->plat_data, IOVA_34_EN) ? 34 : 32,
++		.tlb = &mtk_iommu_flush_ops,
+ 		.iommu_dev = data->dev,
+ 	};
+ 
+-- 
+2.98.0
+

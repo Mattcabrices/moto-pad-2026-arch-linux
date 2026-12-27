@@ -1,4 +1,4 @@
-From 4ce114cf47ec7672bf21308c15eb3ab87739201e Mon Sep 17 00:00:00 2001
+From 63ebc19ad562cacc4d98a33694a1563363e1c8ce Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 20:25:54 -0500
 Subject: [RFC PATCH 05/11] iommu/mediatek: mt6835: Add the ports of the video
@@ -9,21 +9,19 @@ are not behind an SMI larb: the hardware counts them as larb 22, and there
 is nothing to set up for them. The firmware expects the buffers of each
 port in an address range of its own.
 
-Add a region for each port, and end the one for the other multimedia
-devices below them, so that nothing else is mapped there. For a larb
-that does not exist, link the consumer to the SMI common instead, which
-keeps the IOMMU awake.
+Add a region for each port. For a larb that does not exist, link the
+consumer to the SMI common instead, which keeps the IOMMU awake.
 
 Written with Claude (Anthropic), which also wrote this changelog. GPT 6.2
 Sol (OpenAI) and Gemini 4 Neon (Google) reviewed an earlier version.
 
 Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
- drivers/iommu/mtk_iommu.c | 39 +++++++++++++++++++++++++++++++++------
- 1 file changed, 33 insertions(+), 6 deletions(-)
+ drivers/iommu/mtk_iommu.c | 35 +++++++++++++++++++++++++++++++----
+ 1 file changed, 31 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
-index a383d0b..b7b7500 100644
+index 6e7c98a..146c2bb 100644
 --- a/drivers/iommu/mtk_iommu.c
 +++ b/drivers/iommu/mtk_iommu.c
 @@ -230,6 +230,7 @@ struct mtk_iommu_plat_data {
@@ -43,7 +41,7 @@ index a383d0b..b7b7500 100644
  		larb_mmu = &data->larb_imu[larbid];
  		region = data->plat_data->iova_region + regionid;
  
-@@ -978,6 +981,14 @@ static phys_addr_t mtk_iommu_iova_to_phys(struct iommu_domain *domain,
+@@ -1002,6 +1005,14 @@ static phys_addr_t mtk_iommu_iova_to_phys(struct iommu_domain *domain,
  	return pa;
  }
  
@@ -58,7 +56,7 @@ index a383d0b..b7b7500 100644
  static struct iommu_device *mtk_iommu_probe_device(struct device *dev)
  {
  	struct iommu_fwspec *fwspec = dev_iommu_fwspec_get(dev);
-@@ -1015,7 +1026,7 @@ static struct iommu_device *mtk_iommu_probe_device(struct device *dev)
+@@ -1039,7 +1050,7 @@ static struct iommu_device *mtk_iommu_probe_device(struct device *dev)
  	}
  
  	for_each_set_bit(larbid, &larbid_msk, 32) {
@@ -67,7 +65,7 @@ index a383d0b..b7b7500 100644
  		if (!larbdev)
  			return ERR_PTR(-EINVAL);
  
-@@ -1031,7 +1042,7 @@ static struct iommu_device *mtk_iommu_probe_device(struct device *dev)
+@@ -1055,7 +1066,7 @@ static struct iommu_device *mtk_iommu_probe_device(struct device *dev)
  
  link_remove:
  	for_each_set_bit(i, &larbid_msk, larbid) {
@@ -76,7 +74,7 @@ index a383d0b..b7b7500 100644
  		device_link_remove(dev, larbdev);
  	}
  
-@@ -1056,7 +1067,7 @@ static void mtk_iommu_release_device(struct device *dev)
+@@ -1080,7 +1091,7 @@ static void mtk_iommu_release_device(struct device *dev)
  	}
  
  	for_each_set_bit(larbid, &larbid_msk, 32) {
@@ -85,7 +83,7 @@ index a383d0b..b7b7500 100644
  		device_link_remove(dev, larbdev);
  	}
  }
-@@ -1723,6 +1734,9 @@ static const unsigned int mt8192_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK
+@@ -1747,6 +1758,9 @@ static const unsigned int mt8192_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK
  	[5] = {[14] = BIT(4) | BIT(5)},		/* larb14 port4/5 */
  };
  
@@ -95,16 +93,9 @@ index a383d0b..b7b7500 100644
  /*
   * The display (larb0/1) and MDP (larb2) only issue 32-bit addresses, so
   * they stay in the first 4 GiB.
-@@ -1730,19 +1744,31 @@ static const unsigned int mt8192_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK
- static const struct mtk_iommu_iova_region mt6835_multi_dom[] = {
- 	{ .iova_base = 0x0,		.size = MTK_IOMMU_IOVA_SZ_4G},	/* 0 ~ 4G,  */
- 	#if IS_ENABLED(CONFIG_ARCH_DMA_ADDR_T_64BIT)
--	{ .iova_base = SZ_4G,		.size = MTK_IOMMU_IOVA_SZ_4G},	/* 4G ~ 8G */
-+	{ .iova_base = SZ_4G,		.size = SZ_2G + SZ_512M},	/* 4G ~ 6.5G */
- 	{ .iova_base = SZ_4G * 2,	.size = MTK_IOMMU_IOVA_SZ_4G},	/* 8G ~ 12G */
+@@ -1759,14 +1773,26 @@ static const struct mtk_iommu_iova_region mt6835_multi_dom[] = {
  
--	/* No larb: only here to be reserved within 4G ~ 8G */
-+	/* No larb: only here to be reserved within 4G ~ 6.5G */
+ 	/* No larb: only here to be reserved within 4G ~ 6.5G */
  	{ .iova_base = MT6835_FW_IOVA_BASE, .size = MT6835_FW_IOVA_SIZE},
 +
 +	/* The co-processor's ports */
@@ -130,7 +121,7 @@ index a383d0b..b7b7500 100644
  };
  
  static const struct mtk_iommu_plat_data mt6835_data_mm = {
-@@ -1756,6 +1782,7 @@ static const struct mtk_iommu_plat_data mt6835_data_mm = {
+@@ -1780,6 +1806,7 @@ static const struct mtk_iommu_plat_data mt6835_data_mm = {
  	.iova_region	= mt6835_multi_dom,
  	.iova_region_nr	= ARRAY_SIZE(mt6835_multi_dom),
  	.iova_region_larb_msk = mt6835_larb_region_msk,

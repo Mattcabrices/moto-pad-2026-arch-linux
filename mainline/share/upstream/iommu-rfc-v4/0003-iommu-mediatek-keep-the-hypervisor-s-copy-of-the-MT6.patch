@@ -1,7 +1,7 @@
-From ea3c389dc1c3378c68be5080be618dea2fa3adc5 Mon Sep 17 00:00:00 2001
+From 05580ebafea2df60529c06fa7d2e5376ce4047c9 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 16:17:17 -0500
-Subject: [RFC PATCH v3 2/2] iommu/mediatek: keep the hypervisor's copy of the
+Subject: [RFC PATCH v4 3/3] iommu/mediatek: keep the hypervisor's copy of the
  MT6835 table current
 
 On MT6835, MediaTek's GenieZone hypervisor owns bank 1 of the multimedia
@@ -10,11 +10,12 @@ an alias "mtksmmu0", the hypervisor also traps the page table register of
 bank 0, copies the entries of that table and uses the copy for both banks.
 It only updates the copy when asked.
 
-Ask for an update after every map and unmap, and let the map fail if the
-update fails. Leave out the range in which the hypervisor maps the
-co-processor's firmware, because an update would remove that mapping.
-Without the alias the hypervisor reports the feature as off, and nothing
-changes.
+Ask for an update after every map and unmap, and before a second-level
+table is freed, because another CPU may be asking for an update that reads
+it. Let the map fail if the update fails. Leave out the range in which the
+hypervisor maps the co-processor's firmware, because an update would remove
+that mapping. Without the alias the hypervisor reports the feature as off,
+and nothing changes.
 
 The alias is read at power-on, from the devicetree that the bootloader
 gets. The kernel never looks at it, so it is not added here. It must not be
@@ -27,6 +28,8 @@ The hypervisor interface is not documented. It was worked out from the
 hypervisor's binary code and behaviour on one tablet, and from MediaTek's
 published kernel sources.
 
+Gemini 4 Neon (Google) found that a table could be freed during an update.
+
 Haipeng Lin reviewed the first version. Updating in steps, and keeping the
 alias out of the kernel's devicetree, come from that review.
 
@@ -35,11 +38,11 @@ Sol (OpenAI) and Gemini 4 Neon (Google) reviewed an earlier version.
 
 Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
- drivers/iommu/mtk_iommu.c | 114 ++++++++++++++++++++++++++++++++++++--
- 1 file changed, 108 insertions(+), 6 deletions(-)
+ drivers/iommu/mtk_iommu.c | 116 ++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 110 insertions(+), 6 deletions(-)
 
 diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
-index c5da3be..d88241f 100644
+index 077cb92..39e5483 100644
 --- a/drivers/iommu/mtk_iommu.c
 +++ b/drivers/iommu/mtk_iommu.c
 @@ -149,6 +149,7 @@
@@ -160,17 +163,26 @@ index c5da3be..d88241f 100644
  static irqreturn_t mtk_iommu_isr(int irq, void *dev_id)
  {
  	struct mtk_iommu_bank_data *bank = dev_id;
-@@ -766,7 +863,9 @@ static int mtk_iommu_attach_device(struct iommu_domain *domain,
+@@ -660,6 +757,7 @@ static void mtk_iommu_tlb_flush_walk(unsigned long iova, size_t size,
+ 	const struct mtk_iommu_plat_data *plat_data = data->plat_data;
+ 	int i;
+ 
++	mtk_iommu_hyp_sync(data, iova, (u64)iova + size);
+ 	for (i = 0; i < plat_data->banks_num; i++) {
+ 		/* With several banks, some may not be initialized yet. */
+ 		if (!plat_data->banks_enable[i] ||
+@@ -788,7 +886,10 @@ static int mtk_iommu_attach_device(struct iommu_domain *domain,
  			goto err_unlock;
  		}
  		bank->m4u_dom = dom;
 +		mtk_iommu_hyp_init(data);
  		writel(dom->cfg.arm_v7s_cfg.ttbr, bank->base + REG_MMU_PT_BASE_ADDR);
++		/* A failure is logged. Each map asks again for its own range. */
 +		mtk_iommu_hyp_sync_all(data);
  
  		pm_runtime_put(m4udev);
  	}
-@@ -837,8 +936,10 @@ static void mtk_iommu_flush_iotlb_all(struct iommu_domain *domain)
+@@ -859,8 +960,10 @@ static void mtk_iommu_flush_iotlb_all(struct iommu_domain *domain)
  {
  	struct mtk_iommu_domain *dom = to_mtk_domain(domain);
  
@@ -182,7 +194,7 @@ index c5da3be..d88241f 100644
  }
  
  static void mtk_iommu_iotlb_sync(struct iommu_domain *domain,
-@@ -847,6 +948,7 @@ static void mtk_iommu_iotlb_sync(struct iommu_domain *domain,
+@@ -869,6 +972,7 @@ static void mtk_iommu_iotlb_sync(struct iommu_domain *domain,
  	struct mtk_iommu_domain *dom = to_mtk_domain(domain);
  	size_t length = gather->end - gather->start + 1;
  
@@ -190,7 +202,7 @@ index c5da3be..d88241f 100644
  	mtk_iommu_tlb_flush_range_sync(gather->start, length, dom->bank);
  }
  
-@@ -854,9 +956,11 @@ static int mtk_iommu_sync_map(struct iommu_domain *domain, unsigned long iova,
+@@ -876,9 +980,11 @@ static int mtk_iommu_sync_map(struct iommu_domain *domain, unsigned long iova,
  			      size_t size)
  {
  	struct mtk_iommu_domain *dom = to_mtk_domain(domain);
@@ -203,7 +215,7 @@ index c5da3be..d88241f 100644
  }
  
  static phys_addr_t mtk_iommu_iova_to_phys(struct iommu_domain *domain,
-@@ -1417,6 +1521,7 @@ static int mtk_iommu_probe(struct platform_device *pdev)
+@@ -1439,6 +1545,7 @@ static int mtk_iommu_probe(struct platform_device *pdev)
  
  	platform_set_drvdata(pdev, data);
  	mutex_init(&data->mutex);
@@ -211,7 +223,7 @@ index c5da3be..d88241f 100644
  
  	if (MTK_IOMMU_HAS_FLAG(data->plat_data, SHARE_PGTABLE)) {
  		list_add_tail(&data->list, data->plat_data->hw_list);
-@@ -1618,10 +1723,6 @@ static const unsigned int mt8192_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK
+@@ -1640,10 +1747,6 @@ static const unsigned int mt8192_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK
   * The display (larb0/1) and MDP (larb2) only issue 32-bit addresses, so
   * they stay in the first 4 GiB.
   */
@@ -222,7 +234,7 @@ index c5da3be..d88241f 100644
  static const struct mtk_iommu_iova_region mt6835_multi_dom[] = {
  	{ .iova_base = 0x0,		.size = MTK_IOMMU_IOVA_SZ_4G},	/* 0 ~ 4G,  */
  	#if IS_ENABLED(CONFIG_ARCH_DMA_ADDR_T_64BIT)
-@@ -1643,6 +1744,7 @@ static const u32 mt6835_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK_LARB_NR_
+@@ -1665,6 +1768,7 @@ static const u32 mt6835_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK_LARB_NR_
  static const struct mtk_iommu_plat_data mt6835_data_mm = {
  	.m4u_plat	= M4U_MT6835,
  	.flags		= HAS_SUB_COMM_3BITS | OUT_ORDER_WR_EN | IOVA_34_EN |

@@ -15,8 +15,13 @@ static struct {
 	struct device *vcp, *display;
 	void *shm;
 	dma_addr_t fb;
+	u64 l1_iova;					/* a walker that keeps a first-level entry until it is told to drop it */
+	u32 l1;
+	int walks;
 } mm;
 module_param_named(iommu_naps, mm.naps, int, 0444);
+static bool badhyp;		/* the hypervisor refuses full updates */
+module_param(badhyp, bool, 0644);
 
 static const struct { u64 base, size; } mm_win[] = {
 	[WIN_BITSTREAM] = { 0x1a0000000ULL, SZ_512M },
@@ -41,6 +46,24 @@ static bool mm_up(int b)		/* power and clock */
 	case MM_LARB0: return mm.disp_on && (mm.gate[2] & 1);
 	default: return m.power && (mm.gate[0] & 1);
 	}
+}
+
+/* with m.lock: the first-level entry for an address; the register holds bits 32 and up of the table's address at the bottom */
+static u32 mm_l1(u64 iova)
+{
+	u32 t = mm.ttbr;
+
+	return READ_ONCE(((u32 *)phys_to_virt((t & 0xffffc000) | (u64)(t & 7) << 32))[iova >> 20]);
+}
+
+/* with m.lock: a flush of this range. Up to now the walker may have used its entry, so the table behind it must still be there: KASAN tells. */
+static void mm_flush(u64 s, u64 e)
+{
+	if (!mm.l1 || mm.l1_iova < s || mm.l1_iova > e)
+		return;
+	READ_ONCE(*(u32 *)phys_to_virt(mm.l1 & 0xfffffc00));
+	mm.walks++;
+	mm.l1 = 0;
 }
 
 /* with m.lock */
@@ -72,7 +95,12 @@ static bool mm_reg(unsigned long a, u32 *v, bool write)
 			oops("page table before the windows are registered");
 		mm.ttbr = *v;
 		mm.bank_ok = mm.restored || !mm.saved;
+	} else if (b == MM_IOMMU && off == 0x20 && *v == 2) {
+		mm_flush(0, U64_MAX);
 	} else if (b == MM_IOMMU && off == 0x20 && *v == 1) {
+		u32 s = mm.reg[b][0x24 / 4], e = mm.reg[b][0x28 / 4];
+
+		mm_flush((s & 0xfffff000) | (u64)(s & 7) << 32, (e & 0xfffff000) | (u64)(e & 7) << 32 | 0xfff);
 		mm.reg[b][0x12c / 4] = 1;
 	} else if (b == MM_LARB4 && off >= 0x200 && off < 0x280) {
 		oops("limit %#x for port %u of larb 4, which nobody knows", *v, (off - 0x200) / 4);
@@ -99,6 +127,10 @@ static void mm_smc(unsigned long fn, unsigned long a, unsigned long b, struct ar
 	} else if (fn == 0xbb00ffa7) {
 		if (s <= 0x106c00000ULL && e >= 0x106c00000ULL)
 			oops("update of the firmware's own mapping: that removes it");
+		if (e - s > SZ_64M && badhyp) {
+			res->a0 = -1;
+			return;
+		}
 		if (e - s > SZ_64M) {	/* a step of a full update; page by page that takes seconds here */
 			if (!xa_empty(&mm.copy))
 				oops("full update with mappings, not modelled");
@@ -252,6 +284,45 @@ static int mm_display_set(const char *s, const struct kernel_param *kp)
 }
 static const struct kernel_param_ops mm_display_ops = { .set = mm_display_set };
 module_param_cb(display, &mm_display_ops, NULL, 0200);
+
+/*
+ * A second-level table is freed: by an unmap of the whole MiB (0), and when a 1 MiB block takes the place of an empty one (1). In both cases the
+ * walker has looked at the table before. Needs the display switched on, or nothing is flushed.
+ */
+static int mm_reuse_set(const char *s, const struct kernel_param *kp)
+{
+	struct iommu_domain *d = mm.display ? iommu_get_domain_for_dev(mm.display) : NULL;
+	const u64 iova = 0x10000000;
+	struct page *p = alloc_pages(GFP_KERNEL, get_order(SZ_1M));
+	bool block = *s == '1';
+	int ret, walks = mm.walks;
+
+	if (!d || !p || iommu_iova_to_phys(d, iova))
+		return -ENODEV;
+	ret = iommu_map(d, iova, page_to_phys(p), SZ_512K, IOMMU_READ, GFP_KERNEL) ?:
+	      iommu_map(d, iova + SZ_512K, page_to_phys(p) + SZ_512K, SZ_512K, IOMMU_READ, GFP_KERNEL);
+	if (ret)
+		return ret;
+	if (block && (iommu_unmap(d, iova, SZ_512K) != SZ_512K || iommu_unmap(d, iova + SZ_512K, SZ_512K) != SZ_512K))
+		return -EIO;
+	scoped_guard(spinlock_irqsave, &m.lock) {
+		mm.l1_iova = iova;
+		mm.l1 = mm_l1(iova);
+	}
+	if ((mm.l1 & 3) != 1)
+		oops("reuse %d: no second-level table, nothing tested", block);
+	if (block)
+		ret = iommu_map(d, iova, page_to_phys(p), SZ_1M, IOMMU_READ, GFP_KERNEL);
+	if (ret || iommu_unmap(d, iova, SZ_1M) != SZ_1M)
+		oops("reuse %d: map or unmap failed", block);
+	if (mm.walks == walks)
+		oops("reuse %d: never flushed", block);
+	pr_info("fake firmware: reuse %d done\n", block);
+	__free_pages(p, get_order(SZ_1M));
+	return 0;
+}
+static const struct kernel_param_ops mm_reuse_ops = { .set = mm_reuse_set };
+module_param_cb(reuse, &mm_reuse_ops, NULL, 0200);
 
 static int mm_display_probe(struct platform_device *pdev)
 {

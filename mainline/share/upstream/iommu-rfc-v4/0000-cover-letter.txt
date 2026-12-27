@@ -1,4 +1,4 @@
-Subject: [RFC PATCH v3 0/2] iommu/mediatek: Page table shared with the hypervisor on MT6835
+Subject: [RFC PATCH v4 0/3] iommu/mediatek: Page table shared with the hypervisor on MT6835
 Cc: Haipeng Lin <jimmie.lin@gmail.com>
 
 DRAFT, not sent to the mailing lists. No Signed-off-by yet.
@@ -13,9 +13,12 @@ gives it, and only when it is asked to after each change. It then also puts
 its copy in the place of Linux's table for bank 0, which the display uses.
 So with the alias and without these patches, the display loses its buffers.
 
-- Patch 1 reserves the addresses at which the hypervisor maps the
-  co-processor's firmware
-- Patch 2 asks for an update after every map and unmap
+- Patch 1 is a fix for mainline: the driver does not flush table walks
+  before io-pgtable frees a table. It can go in on its own
+- Patch 2 keeps other devices away from the addresses of the co-processor's
+  firmware and buffers
+- Patch 3 asks for an update after every map and unmap, and before a table is
+  freed
 
 They are needed by the video decoder, which is a series of its own.
 
@@ -23,7 +26,8 @@ Needs the MT6835 port, github.com/jimmielin/linux 96ac02f92f0c, which is not
 in mainline yet. That port is by Haipeng Lin, who also reviewed the first
 version of these patches.
 
-Tested on one tablet, 7.4:
+Tested on one tablet, 7.4, with the third version. The fourth has not run
+on a tablet yet:
 - display, and the video decoder with every frame compared, also after
   system sleep (s2idle)
 - an update of the whole 16 GiB in one go, as in the second version, took
@@ -31,8 +35,16 @@ Tested on one tablet, 7.4:
   interrupts off for one step at a time
 
 Tested in an emulator that runs the hypervisor's own code: 6000 random maps
-and unmaps, with the second version. Without the alias it reports no IOMMU,
-and the driver makes no further calls.
+and unmaps, with this version. Without the alias it reports no IOMMU,
+and the driver makes no further calls. In the same emulator, one thread
+frees tables while another one asks for updates, with the hypervisor held
+for a moment at each address it checks: without the update before the free,
+its copy got entries from freed memory in 137 of 224 rounds, with it in none
+of 128.
+
+Tested in QEMU with KASAN, with modelled registers: the table is freed
+after the flush, when a whole MiB is unmapped and when a block replaces an
+empty table. Without patch 1, KASAN reports a use after free.
 
 Not tested, not known:
 - another firmware version, or another MT6835 device
@@ -44,8 +56,19 @@ Questions:
   MediaTek describe it?
 - Is it right that a failed update makes the map fail? A failed update
   after an unmap can only be logged, and leaves the old entry in the copy.
-- The calls are made after the page table lock was dropped, with a lock of
-  their own. Is there a better place than iotlb_sync and iotlb_sync_map?
+- Neither this driver nor io-pgtable-arm-v7s has a lock for the page table.
+  The calls are made in iotlb_sync, iotlb_sync_map and tlb_flush_walk, one at
+  a time, with a lock of their own. Is there a better place?
+- If the first update of the whole range fails, that is only logged. To let
+  the attach fail was tried in QEMU: then the IOMMU does not register at
+  all, and the display is gone with it, although later updates may work
+
+Changes since v3:
+- new patch 1, and an update before a table is freed. Found by Gemini 4 Neon
+  (Google) in a review
+- the region for larb 4 and 7 ends below the co-processor's buffers. That was
+  in the decoder series before
+- corrected the question about the lock: there is none for the page table
 
 Changes since v2:
 - updates in steps of 256 MiB

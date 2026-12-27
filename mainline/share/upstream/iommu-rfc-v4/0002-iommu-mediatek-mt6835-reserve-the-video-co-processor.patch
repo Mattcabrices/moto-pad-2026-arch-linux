@@ -1,18 +1,24 @@
-From ccca02d6b96316f38f852c4ea4d55ec3467f7146 Mon Sep 17 00:00:00 2001
+From a41c3648095e86be2343ba36dde83cb349664089 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 16:17:17 -0500
-Subject: [RFC PATCH v3 1/2] iommu/mediatek: mt6835: reserve the video
- co-processor's firmware range
+Subject: [RFC PATCH v4 2/3] iommu/mediatek: mt6835: reserve the video
+ co-processor's address ranges
 
 MediaTek's GenieZone hypervisor maps the firmware of the MT6835 video
 co-processor at 0x106000000. That lies in the 4 to 8 GiB region used by
 larb 4 and 7, so the DMA API could hand out the same addresses.
 
-Give MT6835 its own region table, with the range as a region of its own.
-mtk_iommu_get_resv_regions() then reserves it. The regions above 12 GiB
-are left out because no MT6835 larb uses them.
+The co-processor's own buffers have to be between 0x1a0000000 and
+0x200000000, and what is mapped there is visible to it. That is in the same
+region.
 
-Haipeng Lin pointed this out in the review of the first version.
+Give MT6835 its own region table. The firmware's range becomes a region of
+its own, so that mtk_iommu_get_resv_regions() reserves it, and the region
+for larb 4 and 7 ends at 6.5 GiB, below the co-processor's buffers. The
+regions above 12 GiB are left out because no MT6835 larb uses them.
+
+Haipeng Lin pointed out the firmware's range in the review of the first
+version, Gemini 4 Neon (Google) the other one.
 
 Written with Claude (Anthropic), which also wrote this changelog. GPT 6.2
 Sol (OpenAI) and Gemini 4 Neon (Google) reviewed an earlier version.
@@ -23,10 +29,10 @@ Cc: Haipeng Lin <jimmie.lin@gmail.com>
  1 file changed, 17 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
-index 25cd40b..c5da3be 100644
+index 2a559ee..077cb92 100644
 --- a/drivers/iommu/mtk_iommu.c
 +++ b/drivers/iommu/mtk_iommu.c
-@@ -1618,6 +1618,21 @@ static const unsigned int mt8192_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK
+@@ -1640,6 +1640,21 @@ static const unsigned int mt8192_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK
   * The display (larb0/1) and MDP (larb2) only issue 32-bit addresses, so
   * they stay in the first 4 GiB.
   */
@@ -37,10 +43,10 @@ index 25cd40b..c5da3be 100644
 +static const struct mtk_iommu_iova_region mt6835_multi_dom[] = {
 +	{ .iova_base = 0x0,		.size = MTK_IOMMU_IOVA_SZ_4G},	/* 0 ~ 4G,  */
 +	#if IS_ENABLED(CONFIG_ARCH_DMA_ADDR_T_64BIT)
-+	{ .iova_base = SZ_4G,		.size = MTK_IOMMU_IOVA_SZ_4G},	/* 4G ~ 8G */
++	{ .iova_base = SZ_4G,		.size = SZ_2G + SZ_512M},	/* 4G ~ 6.5G */
 +	{ .iova_base = SZ_4G * 2,	.size = MTK_IOMMU_IOVA_SZ_4G},	/* 8G ~ 12G */
 +
-+	/* No larb: only here to be reserved within 4G ~ 8G */
++	/* No larb: only here to be reserved within 4G ~ 6.5G */
 +	{ .iova_base = MT6835_FW_IOVA_BASE, .size = MT6835_FW_IOVA_SIZE},
 +	#endif
 +};
@@ -48,7 +54,7 @@ index 25cd40b..c5da3be 100644
  static const u32 mt6835_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK_LARB_NR_MAX] = {
  	[0] = {~0, ~0, ~0},				/* larb0/1/2 */
  	[1] = {[4] = ~0, [7] = ~0},			/* larb4/7 */
-@@ -1632,8 +1647,8 @@ static const struct mtk_iommu_plat_data mt6835_data_mm = {
+@@ -1654,8 +1669,8 @@ static const struct mtk_iommu_plat_data mt6835_data_mm = {
  	.inv_sel_reg	= REG_MMU_INV_SEL_GEN2,
  	.banks_num	= 1,
  	.banks_enable	= {true},

@@ -28,7 +28,7 @@ reading the binary code of the hypervisor.
 
 Needs, in this order:
 - the MT6835 port, github.com/jimmielin/linux 96ac02f92f0c
-- [RFC v3] iommu/mediatek: hypervisor page table patches for MT6835 (2),
+- [RFC v4] iommu/mediatek: hypervisor page table patches for MT6835 (3),
   and the alias mtksmmu0 in the devicetree that the bootloader gets
 - iommu/mediatek: Hold a reference to the cached groups. A fix for
   mainline: without it, loading the decoder a second time, or probing it
