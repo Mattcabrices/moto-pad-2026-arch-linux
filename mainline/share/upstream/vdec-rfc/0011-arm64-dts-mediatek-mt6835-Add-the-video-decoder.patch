@@ -1,13 +1,15 @@
-From 1604ae88c465786d1a6167fcaebb3c0d6ecb7f68 Mon Sep 17 00:00:00 2001
-From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
+From 957c301982e6b80be26ee6119b518464af509d0e Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 20:25:57 -0500
 Subject: [RFC PATCH 11/11] arm64: dts: mediatek: mt6835: Add the video decoder
 
 Add the video co-processor with its mailboxes, and the video decoder with
 its clocks and SMI larb.
 
-Written with Claude (Anthropic), which also wrote this changelog, and
-reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+Written with Claude (Anthropic), which also wrote this changelog. GPT 6.2
+Sol (OpenAI) and Gemini 4 Neon (Google) reviewed an earlier version.
+
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
  arch/arm64/boot/dts/mediatek/mt6835.dtsi | 106 ++++++++++++++++++++++-
  1 file changed, 103 insertions(+), 3 deletions(-)

@@ -1,6 +1,6 @@
-From f57cdf7beed96051e75242930eaa1b942365e2d0 Mon Sep 17 00:00:00 2001
-From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
-Date: Sat, 26 Dec 2026 18:29:08 -0500
+From ae97970c56643d3c9722d761e73b015500e78697 Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <mattcabrices@gmail.com>
+Date: Sat, 26 Dec 2026 20:25:55 -0500
 Subject: [RFC PATCH 07/11] remoteproc: mediatek: Add the MT6835 VCP driver
 
 The Video Companion Processor (VCP) runs the firmware of the video codecs.
@@ -14,14 +14,16 @@ existing VCP mailbox driver, and provides the shared memory.
 The power domain has to stay on, also while the system sleeps: the loader
 in the SRAM does not start again after it was off.
 
-Written with Claude (Anthropic), which also wrote this changelog, and
-reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+Written with Claude (Anthropic), which also wrote this changelog. GPT 6.2
+Sol (OpenAI) and Gemini 4 Neon (Google) reviewed an earlier version.
+
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
  drivers/remoteproc/Kconfig         |  13 +
  drivers/remoteproc/Makefile        |   1 +
- drivers/remoteproc/mtk_vcp.c       | 696 +++++++++++++++++++++++++++++
- include/linux/remoteproc/mtk_vcp.h |  46 ++
- 4 files changed, 756 insertions(+)
+ drivers/remoteproc/mtk_vcp.c       | 698 +++++++++++++++++++++++++++++
+ include/linux/remoteproc/mtk_vcp.h |  48 ++
+ 4 files changed, 760 insertions(+)
  create mode 100644 drivers/remoteproc/mtk_vcp.c
  create mode 100644 include/linux/remoteproc/mtk_vcp.h
 
@@ -63,10 +65,10 @@ index 689686d..b8ccc51 100644
  obj-$(CONFIG_DA8XX_REMOTEPROC)		+= da8xx_remoteproc.o
 diff --git a/drivers/remoteproc/mtk_vcp.c b/drivers/remoteproc/mtk_vcp.c
 new file mode 100644
-index 0000000..1041fab
+index 0000000..cea00d2
 --- /dev/null
 +++ b/drivers/remoteproc/mtk_vcp.c
-@@ -0,0 +1,696 @@
+@@ -0,0 +1,698 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * MediaTek Video Companion Processor (VCP)
@@ -76,6 +78,8 @@ index 0000000..1041fab
 + * starts as "detached", attaching releases the reset and detaching stops the core again.
 + *
 + * The order of the steps comes from MediaTek's downstream vcp_helper.c.
++ *
++ * Copyright (C) 2026 Matt Cabrices
 + */
 +
 +#include <linux/arm-smccc.h>
@@ -765,13 +769,15 @@ index 0000000..1041fab
 +MODULE_LICENSE("GPL");
 diff --git a/include/linux/remoteproc/mtk_vcp.h b/include/linux/remoteproc/mtk_vcp.h
 new file mode 100644
-index 0000000..6e78d8d
+index 0000000..f10a289
 --- /dev/null
 +++ b/include/linux/remoteproc/mtk_vcp.h
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,48 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
 + * MediaTek Video Companion Processor (VCP)
++ *
++ * Copyright (C) 2026 Matt Cabrices
 + */
 +#ifndef __LINUX_REMOTEPROC_MTK_VCP_H
 +#define __LINUX_REMOTEPROC_MTK_VCP_H

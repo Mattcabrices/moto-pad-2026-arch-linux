@@ -1,6 +1,6 @@
-From 210e291b996a18a42fbf49f28d7d1ed0ce195d94 Mon Sep 17 00:00:00 2001
-From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
-Date: Sat, 26 Dec 2026 18:29:10 -0500
+From 784b663a7c338ec98a2f65b4c8239c2168e8af0a Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <mattcabrices@gmail.com>
+Date: Sat, 26 Dec 2026 20:25:57 -0500
 Subject: [RFC PATCH 10/11] memory: mtk-smi: mt6835: Add the larb of the video
  decoder
 
@@ -13,6 +13,8 @@ decoder has been tested with those.
 
 Written with Claude (Anthropic), which also found this and wrote this
 changelog.
+
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
  drivers/memory/mtk-smi.c | 1 +
  1 file changed, 1 insertion(+)

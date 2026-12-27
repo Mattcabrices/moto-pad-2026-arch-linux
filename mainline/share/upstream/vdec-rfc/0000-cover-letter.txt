@@ -17,6 +17,12 @@ bindings with examples that pass dt_binding_check.
 It builds on the MT6835 port by Haipeng Lin, who also reviewed the IOMMU
 patches that it needs.
 
+Written with Claude (Anthropic). GPT 6.2 Sol (OpenAI) and Gemini 4 Neon
+(Google) reviewed an earlier version. The message layouts and the order of
+the start-up steps come from MediaTek's published GPL kernel source and from
+the type information (BTF) in the tablet's stock decoder module, the clock
+gates from the tables in the stock clock module.
+
 Needs, in this order:
 - the MT6835 port, github.com/jimmielin/linux 96ac02f92f0c
 - [RFC v3] iommu/mediatek: hypervisor page table patches for MT6835 (2),

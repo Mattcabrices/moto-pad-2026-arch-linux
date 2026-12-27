@@ -1,14 +1,16 @@
-From c6d351ae22b1ff685a48e94cacd90e9c82c2b402 Mon Sep 17 00:00:00 2001
-From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
-Date: Sat, 26 Dec 2026 18:29:05 -0500
+From 22db9fa6cce3a302e5746e2fd37b567150b8f01a Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <mattcabrices@gmail.com>
+Date: Sat, 26 Dec 2026 20:25:52 -0500
 Subject: [RFC PATCH 03/11] dt-bindings: mailbox: mediatek,mt8196-vcp-mbox: Add
  MT6835
 
 The mailboxes of the MT6835 VCP have the same registers as those of the
 MT8196.
 
-Written with Claude (Anthropic), which also wrote this changelog, and
-reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+Written with Claude (Anthropic), which also wrote this changelog. GPT 6.2
+Sol (OpenAI) and Gemini 4 Neon (Google) reviewed an earlier version.
+
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
  .../bindings/mailbox/mediatek,mt8196-vcp-mbox.yaml        | 8 ++++++--
  1 file changed, 6 insertions(+), 2 deletions(-)

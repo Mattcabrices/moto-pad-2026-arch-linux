@@ -1,5 +1,5 @@
-From 8bd168423d2a4bd0df4e8655efe2b592b7483c5b Mon Sep 17 00:00:00 2001
-From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
+From 4ce114cf47ec7672bf21308c15eb3ab87739201e Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 20:25:54 -0500
 Subject: [RFC PATCH 05/11] iommu/mediatek: mt6835: Add the ports of the video
  co-processor
@@ -14,8 +14,10 @@ devices below them, so that nothing else is mapped there. For a larb
 that does not exist, link the consumer to the SMI common instead, which
 keeps the IOMMU awake.
 
-Written with Claude (Anthropic), which also wrote this changelog, and
-reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+Written with Claude (Anthropic), which also wrote this changelog. GPT 6.2
+Sol (OpenAI) and Gemini 4 Neon (Google) reviewed an earlier version.
+
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
  drivers/iommu/mtk_iommu.c | 39 +++++++++++++++++++++++++++++++++------
  1 file changed, 33 insertions(+), 6 deletions(-)

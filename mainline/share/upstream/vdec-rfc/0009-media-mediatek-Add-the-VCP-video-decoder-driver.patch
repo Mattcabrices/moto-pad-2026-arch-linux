@@ -1,5 +1,5 @@
-From c2fce35b851a30f52a654952994f552a66d9b627 Mon Sep 17 00:00:00 2001
-From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
+From 9200d11b36a730bf70e12385c9a14f5b1746a6da Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 20:25:56 -0500
 Subject: [RFC PATCH 09/11] media: mediatek: Add the VCP video decoder driver
 
@@ -23,20 +23,22 @@ The firmware is not trusted: it gets no kernel pointers, and everything
 that it writes is checked. If it sends something wrong or does not answer
 it is stopped. It starts again when all streams are closed.
 
-Written with Claude (Anthropic), which also wrote this changelog, and
-reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+Written with Claude (Anthropic), which also wrote this changelog. GPT 6.2
+Sol (OpenAI) and Gemini 4 Neon (Google) reviewed an earlier version.
+
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
  MAINTAINERS                                   |   11 +
  drivers/media/platform/mediatek/Kconfig       |    1 +
  drivers/media/platform/mediatek/Makefile      |    1 +
  .../media/platform/mediatek/vcp-vdec/Kconfig  |   16 +
  .../media/platform/mediatek/vcp-vdec/Makefile |    4 +
- .../platform/mediatek/vcp-vdec/mtk_vcp_vdec.h |   69 +
- .../mediatek/vcp-vdec/mtk_vcp_vdec_drv.c      | 1905 +++++++++++++++++
- .../mediatek/vcp-vdec/mtk_vcp_vdec_fw.c       |  883 ++++++++
- .../mediatek/vcp-vdec/mtk_vcp_vdec_fw.h       |  323 +++
+ .../platform/mediatek/vcp-vdec/mtk_vcp_vdec.h |   71 +
+ .../mediatek/vcp-vdec/mtk_vcp_vdec_drv.c      | 1907 +++++++++++++++++
+ .../mediatek/vcp-vdec/mtk_vcp_vdec_fw.c       |  885 ++++++++
+ .../mediatek/vcp-vdec/mtk_vcp_vdec_fw.h       |  325 +++
  .../mediatek/vcp-vdec/mtk_vcp_vdec_h264.c     |  198 ++
- 10 files changed, 3411 insertions(+)
+ 10 files changed, 3419 insertions(+)
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/Kconfig
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/Makefile
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec.h
@@ -46,7 +48,7 @@ reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_h264.c
 
 diff --git a/MAINTAINERS b/MAINTAINERS
-index 8d0a0b3..dca71a9 100644
+index 8d0a0b3..3eed386 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
 @@ -17289,6 +17289,17 @@ F:	Documentation/devicetree/bindings/usb/mediatek,*
@@ -54,7 +56,7 @@ index 8d0a0b3..dca71a9 100644
  F:	drivers/usb/mtu3/
  
 +MEDIATEK VCP VIDEO DECODER DRIVER
-+M:	Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
++M:	Matt Cabrices <mattcabrices@gmail.com>
 +L:	linux-media@vger.kernel.org
 +L:	linux-remoteproc@vger.kernel.org
 +S:	Maintained
@@ -123,13 +125,15 @@ index 0000000..781a584
 +mtk-vcp-vdec-y := mtk_vcp_vdec_drv.o mtk_vcp_vdec_fw.o mtk_vcp_vdec_h264.o
 diff --git a/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec.h b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec.h
 new file mode 100644
-index 0000000..5c6547c
+index 0000000..1e36342
 --- /dev/null
 +++ b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec.h
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,71 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
 + * Stateful video decoder with firmware on MediaTek's VCP
++ *
++ * Copyright (C) 2026 Matt Cabrices
 + */
 +#ifndef _MTK_VCP_VDEC_H_
 +#define _MTK_VCP_VDEC_H_
@@ -198,10 +202,10 @@ index 0000000..5c6547c
 +#endif
 diff --git a/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_drv.c b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_drv.c
 new file mode 100644
-index 0000000..ced0203
+index 0000000..6e07ab0
 --- /dev/null
 +++ b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_drv.c
-@@ -0,0 +1,1905 @@
+@@ -0,0 +1,1907 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Stateful V4L2 video decoder with firmware on MediaTek's VCP
@@ -213,6 +217,8 @@ index 0000000..ced0203
 + *
 + * Locks: queue_lock (vb2's, streaming calls), then state_lock. No command is sent with state_lock
 + * held, and neither the firmware's worker nor the decode job take queue_lock.
++ *
++ * Copyright (C) 2026 Matt Cabrices
 + */
 +
 +#include <linux/cleanup.h>
@@ -2109,10 +2115,10 @@ index 0000000..ced0203
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_fw.c b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_fw.c
 new file mode 100644
-index 0000000..e0ae1e0
+index 0000000..ae4e6d6
 --- /dev/null
 +++ b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_fw.c
-@@ -0,0 +1,883 @@
+@@ -0,0 +1,885 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Talk to the video decoder firmware on MediaTek's VCP
@@ -2120,6 +2126,8 @@ index 0000000..e0ae1e0
 + * The firmware is not trusted: it gets small numbers as handles, never kernel pointers, and
 + * everything that it sends or puts in the shared memory is checked. After a wrong or a missing
 + * answer it is stopped, and every call fails with -EIO until its last user is gone.
++ *
++ * Copyright (C) 2026 Matt Cabrices
 + */
 +
 +#include <linux/cleanup.h>
@@ -2998,15 +3006,17 @@ index 0000000..e0ae1e0
 +}
 diff --git a/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_fw.h b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_fw.h
 new file mode 100644
-index 0000000..fccc89a
+index 0000000..9805155
 --- /dev/null
 +++ b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_fw.h
-@@ -0,0 +1,323 @@
+@@ -0,0 +1,325 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
 + * Messages and shared memory of the video decoder firmware on MediaTek's VCP
 + *
 + * The layout is that of the MT6835 firmware. "AP" is the CPU side.
++ *
++ * Copyright (C) 2026 Matt Cabrices
 + */
 +#ifndef _MTK_VCP_VDEC_FW_H_
 +#define _MTK_VCP_VDEC_FW_H_

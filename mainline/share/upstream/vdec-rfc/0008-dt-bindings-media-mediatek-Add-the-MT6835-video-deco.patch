@@ -1,6 +1,6 @@
-From e8b428aab75d1d82c3e37d39195ad1dad69dd725 Mon Sep 17 00:00:00 2001
-From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
-Date: Sat, 26 Dec 2026 18:29:08 -0500
+From 1a9039704cac6165ad1fe52f809e94245493678b Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <mattcabrices@gmail.com>
+Date: Sat, 26 Dec 2026 20:25:55 -0500
 Subject: [RFC PATCH 08/11] dt-bindings: media: mediatek: Add the MT6835 video
  decoder
 
@@ -12,8 +12,10 @@ IOMMU ports of the VCP, each with its own address range. They are not
 ports of the decoder and need a different range than the frames, so each
 has a child node, like "video-firmware" in the Venus bindings.
 
-Written with Claude (Anthropic), which also wrote this changelog, and
-reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+Written with Claude (Anthropic), which also wrote this changelog. GPT 6.2
+Sol (OpenAI) and Gemini 4 Neon (Google) reviewed an earlier version.
+
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
  .../media/mediatek,mt6835-vcodec-dec.yaml     | 103 ++++++++++++++++++
  1 file changed, 103 insertions(+)
@@ -21,7 +23,7 @@ reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
 
 diff --git a/Documentation/devicetree/bindings/media/mediatek,mt6835-vcodec-dec.yaml b/Documentation/devicetree/bindings/media/mediatek,mt6835-vcodec-dec.yaml
 new file mode 100644
-index 0000000..7c90df1
+index 0000000..24b9ad5
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/media/mediatek,mt6835-vcodec-dec.yaml
 @@ -0,0 +1,103 @@
@@ -34,7 +36,7 @@ index 0000000..7c90df1
 +title: MediaTek MT6835 Video Decoder
 +
 +maintainers:
-+  - Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
++  - Matt Cabrices <mattcabrices@gmail.com>
 +
 +description:
 +  Video decoder hardware that is programmed by the firmware of the Video

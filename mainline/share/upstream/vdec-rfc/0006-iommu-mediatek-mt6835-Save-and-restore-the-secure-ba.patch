@@ -1,5 +1,5 @@
-From a8d1f98737cb1694eda77b14356069e1c87ef521 Mon Sep 17 00:00:00 2001
-From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
+From 24eb1ad956868e4e21f4be37f951669c63f68b50 Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 20:25:55 -0500
 Subject: [RFC PATCH 06/11] iommu/mediatek: mt6835: Save and restore the secure
  banks
@@ -12,8 +12,10 @@ MediaTek's downstream driver does.
 A failure is only reported. What the call returns is not documented, and
 the display does not depend on that bank.
 
-Written with Claude (Anthropic), which also wrote this changelog, and
-reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+Written with Claude (Anthropic), which also wrote this changelog. GPT 6.2
+Sol (OpenAI) and Gemini 4 Neon (Google) reviewed an earlier version.
+
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
  drivers/iommu/mtk_iommu.c | 21 +++++++++++++++++++++
  1 file changed, 21 insertions(+)

@@ -1,14 +1,16 @@
-From a9902daacd222faa7d52bf16692c3f65e8a3e7c2 Mon Sep 17 00:00:00 2001
-From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
-Date: Sat, 26 Dec 2026 18:29:05 -0500
+From 122511cf7d3d2a816f915071d351b21e20dec7e8 Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <mattcabrices@gmail.com>
+Date: Sat, 26 Dec 2026 20:25:52 -0500
 Subject: [RFC PATCH 01/11] dt-bindings: clock: mediatek: Add the MT6835 video
  decoder clocks
 
 Add the compatible and the clock IDs of vdecsys, the clock gates of the
 video decoder.
 
-Written with Claude (Anthropic), which also wrote this changelog, and
-reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+Written with Claude (Anthropic), which also wrote this changelog. GPT 6.2
+Sol (OpenAI) and Gemini 4 Neon (Google) reviewed an earlier version.
+
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
  .../devicetree/bindings/clock/mediatek,mt6835-clock.yaml    | 4 +++-
  include/dt-bindings/clock/mediatek,mt6835-clock.h           | 6 ++++++

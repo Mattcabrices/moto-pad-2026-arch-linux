@@ -1,5 +1,5 @@
 From ea3c389dc1c3378c68be5080be618dea2fa3adc5 Mon Sep 17 00:00:00 2001
-From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
+From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 16:17:17 -0500
 Subject: [RFC PATCH v3 2/2] iommu/mediatek: keep the hypervisor's copy of the
  MT6835 table current
@@ -29,8 +29,8 @@ the behaviour of one tablet and MediaTek's published kernel sources.
 Haipeng Lin reviewed the first version. Updating in steps, and keeping the
 alias out of the kernel's devicetree, come from that review.
 
-Written with Claude (Anthropic), which also wrote this changelog, and
-reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+Written with Claude (Anthropic), which also wrote this changelog. GPT 6.2
+Sol (OpenAI) and Gemini 4 Neon (Google) reviewed an earlier version.
 
 Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---

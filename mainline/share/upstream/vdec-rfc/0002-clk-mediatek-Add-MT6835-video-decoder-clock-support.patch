@@ -1,19 +1,21 @@
-From c9fe334ccc97091bfb136d6e9dc99719e2ef63a0 Mon Sep 17 00:00:00 2001
-From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
-Date: Sat, 26 Dec 2026 18:29:05 -0500
+From a87212f8fc73ed83c817b7478cbf551604769fd7 Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <mattcabrices@gmail.com>
+Date: Sat, 26 Dec 2026 20:25:52 -0500
 Subject: [RFC PATCH 02/11] clk: mediatek: Add MT6835 video decoder clock
  support
 
 Add the clock gates of the MT6835 video decoder. Its SMI larb, its power
 domain and the decoder itself need them.
 
-Written with Claude (Anthropic), which also wrote this changelog, and
-reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+Written with Claude (Anthropic), which also wrote this changelog. GPT 6.2
+Sol (OpenAI) and Gemini 4 Neon (Google) reviewed an earlier version.
+
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
  drivers/clk/mediatek/Kconfig              |  8 +++
  drivers/clk/mediatek/Makefile             |  1 +
- drivers/clk/mediatek/clk-mt6835-vdecsys.c | 69 +++++++++++++++++++++++
- 3 files changed, 78 insertions(+)
+ drivers/clk/mediatek/clk-mt6835-vdecsys.c | 71 +++++++++++++++++++++++
+ 3 files changed, 80 insertions(+)
  create mode 100644 drivers/clk/mediatek/clk-mt6835-vdecsys.c
 
 diff --git a/drivers/clk/mediatek/Kconfig b/drivers/clk/mediatek/Kconfig
@@ -49,10 +51,10 @@ index 82c065f..2fe23a9 100644
  obj-$(CONFIG_COMMON_CLK_MT6797_MMSYS) += clk-mt6797-mm.o
 diff --git a/drivers/clk/mediatek/clk-mt6835-vdecsys.c b/drivers/clk/mediatek/clk-mt6835-vdecsys.c
 new file mode 100644
-index 0000000..bf98e7e
+index 0000000..172ae47
 --- /dev/null
 +++ b/drivers/clk/mediatek/clk-mt6835-vdecsys.c
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,71 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * MediaTek MT6835 video decoder (vdecsys) clock gates.
@@ -62,6 +64,8 @@ index 0000000..bf98e7e
 + * The block sits in the VDE0 power domain, whose bus protection needs the larb
 + * gate, so the provider carries no power domain itself. The clock core must
 + * not look at the gates while the domain is off, hence CLK_IGNORE_UNUSED.
++ *
++ * Copyright (C) 2026 Matt Cabrices
 + */
 +#include <dt-bindings/clock/mediatek,mt6835-clock.h>
 +

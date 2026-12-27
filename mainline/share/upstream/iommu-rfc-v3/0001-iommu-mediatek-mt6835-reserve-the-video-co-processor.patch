@@ -1,5 +1,5 @@
 From ccca02d6b96316f38f852c4ea4d55ec3467f7146 Mon Sep 17 00:00:00 2001
-From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
+From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 16:17:17 -0500
 Subject: [RFC PATCH v3 1/2] iommu/mediatek: mt6835: reserve the video
  co-processor's firmware range
@@ -14,8 +14,8 @@ are left out because no MT6835 larb uses them.
 
 Haipeng Lin pointed this out in the review of the first version.
 
-Written with Claude (Anthropic), which also wrote this changelog, and
-reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+Written with Claude (Anthropic), which also wrote this changelog. GPT 6.2
+Sol (OpenAI) and Gemini 4 Neon (Google) reviewed an earlier version.
 
 Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
