@@ -14,7 +14,8 @@ its copy in the place of Linux's table for bank 0, which the display uses.
 So with the alias and without these patches, the display loses its buffers.
 
 - Patch 1 is a fix for mainline: the driver does not flush table walks
-  before io-pgtable frees a table. It can go in on its own
+  before io-pgtable frees a table. It is also patch 2 of "iommu/mediatek: Fix
+  three use-after-frees", v2
 - Patch 2 keeps other devices away from the addresses of the co-processor's
   firmware and buffers
 - Patch 3 asks for an update after every map and unmap, and before a table is

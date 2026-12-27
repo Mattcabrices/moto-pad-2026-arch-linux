@@ -1,7 +1,7 @@
-From 8ac9fc9d0d55f9da6ff046a31c195192ba72d463 Mon Sep 17 00:00:00 2001
+From 2df670f8566fac6881ebb689df31219e71024b6b Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 23:10:37 -0500
-Subject: [PATCH v2 1/2] iommu/mediatek: Hold a reference to the cached groups
+Subject: [PATCH v2 1/3] iommu/mediatek: Hold a reference to the cached groups
 
 The driver remembers the group of each IOVA region in m4u_group[], but
 the only references to it are those of the devices. Once the last device
@@ -38,7 +38,7 @@ Cc: Haipeng Lin <jimmie.lin@gmail.com>
  1 file changed, 12 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
-index 0e03959..e369e65 100644
+index 0e039593..e369e651 100644
 --- a/drivers/iommu/mtk_iommu.c
 +++ b/drivers/iommu/mtk_iommu.c
 @@ -990,8 +990,9 @@ static struct iommu_group *mtk_iommu_device_group(struct device *dev)
@@ -67,7 +67,7 @@ index 0e03959..e369e65 100644
  static int mtk_iommu_of_xlate(struct device *dev,
  			      const struct of_phandle_args *args)
  {
-@@ -1450,6 +1459,7 @@ out_sysfs_remove:
+@@ -1450,6 +1459,7 @@ static int mtk_iommu_probe(struct platform_device *pdev)
  	iommu_device_sysfs_remove(&data->iommu);
  out_list_del:
  	list_del(&data->list);

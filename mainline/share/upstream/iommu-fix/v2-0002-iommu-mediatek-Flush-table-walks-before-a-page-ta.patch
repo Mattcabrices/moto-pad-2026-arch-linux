@@ -1,8 +1,8 @@
-From 20679d402aed51f99e9b308cf5f6dd1af6066058 Mon Sep 17 00:00:00 2001
+From 8486a2cf811fe325a8fe2856649471864e3410e2 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
-Date: Sun, 27 Dec 2026 16:35:47 -0500
-Subject: [PATCH] iommu/mediatek: Flush table walks before a page table is
- freed
+Date: Sun, 27 Dec 2026 17:45:02 -0500
+Subject: [PATCH v2 2/3] iommu/mediatek: Flush table walks before a page table
+ is freed
 
 io-pgtable-arm-v7s frees a second-level table when the whole 1 MiB behind
 it is unmapped, or when a block takes the place of an empty table. Before
@@ -20,18 +20,21 @@ first-level entry until it is flushed, KASAN reports the use after free
 without this patch, for both cases, and nothing with it. It is not known
 how long the real hardware holds on to such an entry, and no fault was
 seen that is known to come from this.
+An MT6835 tablet runs with this change (display, video decoder, system
+sleep).
 
-Fixes: 0954d61a59e3 ("iommu/mediatek: Remove the tlb-ops for v7s")
 Found by Gemini 4 Neon (Google) in a review. Patch, test and changelog
 written with Claude (Anthropic).
 
+Fixes: 0954d61a59e3 ("iommu/mediatek: Remove the tlb-ops for v7s")
+Cc: stable@vger.kernel.org
 Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
  drivers/iommu/mtk_iommu.c | 22 ++++++++++++++++++++++
  1 file changed, 22 insertions(+)
 
 diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
-index 0e03959..925c83e 100644
+index e369e651..3a18eb36 100644
 --- a/drivers/iommu/mtk_iommu.c
 +++ b/drivers/iommu/mtk_iommu.c
 @@ -651,6 +651,27 @@ static int mtk_iommu_config(struct mtk_iommu_data *data, struct device *dev,

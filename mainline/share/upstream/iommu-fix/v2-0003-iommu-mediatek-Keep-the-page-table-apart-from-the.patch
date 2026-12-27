@@ -1,7 +1,7 @@
-From f05aa68622b169e79eb719a762c263e4a6d1263e Mon Sep 17 00:00:00 2001
+From 26b32e5a44c78d0c7a34a6beaf39e7bb45fa8805 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 23:10:37 -0500
-Subject: [PATCH v2 2/2] iommu/mediatek: Keep the page table apart from the
+Subject: [PATCH v2 3/3] iommu/mediatek: Keep the page table apart from the
  domains
 
 All domains use one page table, which the driver keeps in the domain that
@@ -37,11 +37,11 @@ Fixes: b07eba71a512 ("iommu/mediatek: Fix share pgtable for iova over 4GB")
 Cc: stable@vger.kernel.org
 Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
- drivers/iommu/mtk_iommu.c | 75 ++++++++++++++++++---------------------
- 1 file changed, 34 insertions(+), 41 deletions(-)
+ drivers/iommu/mtk_iommu.c | 77 ++++++++++++++++++---------------------
+ 1 file changed, 35 insertions(+), 42 deletions(-)
 
 diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
-index e369e651..a08e250e 100644
+index 3a18eb36..63ad0e45 100644
 --- a/drivers/iommu/mtk_iommu.c
 +++ b/drivers/iommu/mtk_iommu.c
 @@ -32,6 +32,7 @@
@@ -115,7 +115,16 @@ index e369e651..a08e250e 100644
  
  	/* Interrupt clear */
  	regval = readl_relaxed(base + REG_MMU_INT_CONTROL0);
-@@ -655,18 +656,13 @@ static int mtk_iommu_domain_finalise(struct mtk_iommu_domain *dom,
+@@ -662,7 +663,7 @@ static void mtk_iommu_tlb_flush_walk(unsigned long iova, size_t size,
+ 	for (i = 0; i < plat_data->banks_num; i++) {
+ 		/* With several banks, some may not be initialized yet. */
+ 		if (!plat_data->banks_enable[i] ||
+-		    (plat_data->banks_num > 1 && !data->bank[i].m4u_dom))
++		    (plat_data->banks_num > 1 && !data->bank[i].ttbr))
+ 			continue;
+ 		mtk_iommu_tlb_flush_range_sync(iova, size, &data->bank[i]);
+ 	}
+@@ -676,18 +677,13 @@ static int mtk_iommu_domain_finalise(struct mtk_iommu_domain *dom,
  				     struct mtk_iommu_data *data,
  				     unsigned int region_id)
  {
@@ -136,7 +145,7 @@ index e369e651..a08e250e 100644
  		.quirks = IO_PGTABLE_QUIRK_ARM_NS |
  			IO_PGTABLE_QUIRK_NO_PERMS |
  			IO_PGTABLE_QUIRK_ARM_MTK_EXT,
-@@ -676,22 +672,23 @@ static int mtk_iommu_domain_finalise(struct mtk_iommu_domain *dom,
+@@ -698,22 +694,23 @@ static int mtk_iommu_domain_finalise(struct mtk_iommu_domain *dom,
  	};
  
  	if (MTK_IOMMU_HAS_FLAG(data->plat_data, PGTABLE_PA_35_EN))
@@ -167,7 +176,7 @@ index e369e651..a08e250e 100644
  	/* Update the iova region for this domain */
  	region = data->plat_data->iova_region + region_id;
  	dom->domain.geometry.aperture_start = region->iova_base;
-@@ -721,9 +718,10 @@ static void mtk_iommu_domain_free(struct iommu_domain *domain)
+@@ -743,9 +740,10 @@ static void mtk_iommu_domain_free(struct iommu_domain *domain)
  static int mtk_iommu_attach_device(struct iommu_domain *domain,
  				   struct device *dev, struct iommu_domain *old)
  {
@@ -180,7 +189,7 @@ index e369e651..a08e250e 100644
  	struct device *m4udev = data->dev;
  	struct mtk_iommu_bank_data *bank;
  	unsigned int bankid;
-@@ -736,9 +734,6 @@ static int mtk_iommu_attach_device(struct iommu_domain *domain,
+@@ -758,9 +756,6 @@ static int mtk_iommu_attach_device(struct iommu_domain *domain,
  	bankid = mtk_iommu_get_bank_id(dev, data->plat_data);
  	mutex_lock(&dom->mutex);
  	if (!dom->bank) {
@@ -190,7 +199,7 @@ index e369e651..a08e250e 100644
  		mutex_lock(&frstdata->mutex);
  		ret = mtk_iommu_domain_finalise(dom, frstdata, region_id);
  		mutex_unlock(&frstdata->mutex);
-@@ -752,7 +747,7 @@ static int mtk_iommu_attach_device(struct iommu_domain *domain,
+@@ -774,7 +769,7 @@ static int mtk_iommu_attach_device(struct iommu_domain *domain,
  
  	mutex_lock(&data->mutex);
  	bank = &data->bank[bankid];
@@ -199,7 +208,7 @@ index e369e651..a08e250e 100644
  		ret = pm_runtime_resume_and_get(m4udev);
  		if (ret < 0) {
  			dev_err(m4udev, "pm get fail(%d) in attach.\n", ret);
-@@ -764,8 +759,8 @@ static int mtk_iommu_attach_device(struct iommu_domain *domain,
+@@ -786,8 +781,8 @@ static int mtk_iommu_attach_device(struct iommu_domain *domain,
  			pm_runtime_put(m4udev);
  			goto err_unlock;
  		}
@@ -210,7 +219,7 @@ index e369e651..a08e250e 100644
  
  		pm_runtime_put(m4udev);
  	}
-@@ -1383,7 +1378,7 @@ static int mtk_iommu_probe(struct platform_device *pdev)
+@@ -1405,7 +1400,7 @@ static int mtk_iommu_probe(struct platform_device *pdev)
  		bank = &data->bank[i];
  		bank->id = i;
  		bank->base = base + i * MTK_IOMMU_BANK_SZ;
@@ -219,7 +228,7 @@ index e369e651..a08e250e 100644
  
  		bank->irq = platform_get_irq(pdev, i);
  		if (bank->irq < 0)
-@@ -1493,7 +1488,7 @@ static void mtk_iommu_remove(struct platform_device *pdev)
+@@ -1515,7 +1510,7 @@ static void mtk_iommu_remove(struct platform_device *pdev)
  	pm_runtime_disable(&pdev->dev);
  	for (i = 0; i < data->plat_data->banks_num; i++) {
  		bank = &data->bank[i];
@@ -228,7 +237,7 @@ index e369e651..a08e250e 100644
  			continue;
  		devm_free_irq(&pdev->dev, bank->irq, bank);
  	}
-@@ -1528,7 +1523,6 @@ static int __maybe_unused mtk_iommu_runtime_resume(struct device *dev)
+@@ -1550,7 +1545,6 @@ static int __maybe_unused mtk_iommu_runtime_resume(struct device *dev)
  {
  	struct mtk_iommu_data *data = dev_get_drvdata(dev);
  	struct mtk_iommu_suspend_reg *reg = &data->reg;
@@ -236,7 +245,7 @@ index e369e651..a08e250e 100644
  	void __iomem *base;
  	int ret, i = 0;
  
-@@ -1552,14 +1546,13 @@ static int __maybe_unused mtk_iommu_runtime_resume(struct device *dev)
+@@ -1574,14 +1568,13 @@ static int __maybe_unused mtk_iommu_runtime_resume(struct device *dev)
  	writel_relaxed(reg->ctrl_reg, base + REG_MMU_CTRL_REG);
  	writel_relaxed(reg->vld_pa_rng, base + REG_MMU_VLD_PA_RNG);
  	do {
