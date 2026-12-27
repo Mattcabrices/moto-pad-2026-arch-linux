@@ -1,0 +1,86 @@
+From 8ac9fc9d0d55f9da6ff046a31c195192ba72d463 Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <mattcabrices@gmail.com>
+Date: Sat, 26 Dec 2026 23:10:37 -0500
+Subject: [PATCH v2 1/2] iommu/mediatek: Hold a reference to the cached groups
+
+The driver remembers the group of each IOVA region in m4u_group[], but
+the only references to it are those of the devices. Once the last device
+of a group is removed, the group is freed, and the next device of that
+region gets the stale pointer:
+
+  BUG: KASAN: slab-use-after-free in iommu_group_ref_get+0x30/0x48
+   iommu_group_ref_get
+   mtk_iommu_device_group
+   __iommu_probe_device
+   iommu_bus_notifier
+
+This needs a master that comes and goes, such as a platform device which
+a driver creates for one of its ports, and unregisters when it is unbound
+or its probe is deferred.
+
+Take a reference for m4u_group[], and drop it when the IOMMU is removed
+or its probe fails.
+
+Found by unloading and loading a video decoder driver, still out of tree,
+that registers such devices, under QEMU with KASAN. With this change the
+report is gone, and the driver can be reloaded on an MT6835 tablet. The
+path of the failed probe was only tested under QEMU.
+
+Found and written with Claude (Anthropic), which also wrote this
+changelog.
+
+Fixes: 0df4fabe208d ("iommu/mediatek: Add mt8173 IOMMU driver")
+Cc: stable@vger.kernel.org
+---
+ drivers/iommu/mtk_iommu.c | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
+index 0e03959..e369e65 100644
+--- a/drivers/iommu/mtk_iommu.c
++++ b/drivers/iommu/mtk_iommu.c
+@@ -990,8 +990,9 @@ static struct iommu_group *mtk_iommu_device_group(struct device *dev)
+ 	group = data->m4u_group[groupid];
+ 	if (!group) {
+ 		group = iommu_group_alloc();
++		/* m4u_group keeps a reference of its own: the devices may go and come back */
+ 		if (!IS_ERR(group))
+-			data->m4u_group[groupid] = group;
++			data->m4u_group[groupid] = iommu_group_ref_get(group);
+ 	} else {
+ 		iommu_group_ref_get(group);
+ 	}
+@@ -999,6 +1000,14 @@ static struct iommu_group *mtk_iommu_device_group(struct device *dev)
+ 	return group;
+ }
+ 
++static void mtk_iommu_put_groups(struct mtk_iommu_data *data)
++{
++	int i;
++
++	for (i = 0; i < MTK_IOMMU_GROUP_MAX; i++)
++		iommu_group_put(data->m4u_group[i]);
++}
++
+ static int mtk_iommu_of_xlate(struct device *dev,
+ 			      const struct of_phandle_args *args)
+ {
+@@ -1450,6 +1459,7 @@ out_sysfs_remove:
+ 	iommu_device_sysfs_remove(&data->iommu);
+ out_list_del:
+ 	list_del(&data->list);
++	mtk_iommu_put_groups(data);
+ 	if (MTK_IOMMU_IS_TYPE(data->plat_data, MTK_IOMMU_TYPE_MM)) {
+ 		device_link_remove(data->smicomm_dev, dev);
+ 
+@@ -1471,6 +1481,7 @@ static void mtk_iommu_remove(struct platform_device *pdev)
+ 	iommu_device_unregister(&data->iommu);
+ 
+ 	list_del(&data->list);
++	mtk_iommu_put_groups(data);
+ 
+ 	if (MTK_IOMMU_IS_TYPE(data->plat_data, MTK_IOMMU_TYPE_MM)) {
+ 		device_link_remove(data->smicomm_dev, &pdev->dev);
+-- 
+2.98.0
+

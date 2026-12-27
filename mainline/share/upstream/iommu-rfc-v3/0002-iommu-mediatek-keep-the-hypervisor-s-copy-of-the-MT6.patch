@@ -26,6 +26,9 @@ steps, with interrupts on in between.
 The hypervisor interface is not documented. It was worked out from
 the behaviour of one tablet and MediaTek's published kernel sources.
 
+Haipeng Lin reviewed the first version. Updating in steps, and keeping the
+alias out of the kernel's devicetree, come from that review.
+
 Written with Claude (Anthropic), which also wrote this changelog, and
 reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
 ---

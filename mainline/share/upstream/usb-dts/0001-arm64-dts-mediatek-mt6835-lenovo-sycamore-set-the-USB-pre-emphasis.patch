@@ -13,6 +13,9 @@ The vendor also sets a receiver squelch threshold and a bit of the
 reserved PHY_REV field. Neither is needed for this: the link works without
 them, and the squelch threshold alone does not make it work.
 
+Haipeng Lin pointed out that the undocumented bit cannot go upstream,
+which led to testing each value alone.
+
 Tested by writing the same register value at runtime; this patch itself is
 compile-tested only.
 

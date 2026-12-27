@@ -13,6 +13,9 @@ It follows the review of the MT6983 VCP series [1]: no private bus or
 driver registration, nothing in drivers/soc, SoC and media parts separate,
 bindings with examples that pass dt_binding_check.
 
+It builds on the MT6835 port by Haipeng Lin, who also reviewed the IOMMU
+patches that it needs.
+
 Needs, in this order:
 - the MT6835 port, github.com/jimmielin/linux 96ac02f92f0c
 - [RFC v3] iommu/mediatek: hypervisor page table patches for MT6835 (2),

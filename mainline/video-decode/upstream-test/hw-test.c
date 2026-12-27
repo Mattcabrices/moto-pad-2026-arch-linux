@@ -3,7 +3,7 @@
  * On the tablet: streams several files through one open decoder, with seeks and size changes, and prints a hash of each frame.
  *   hw-test DEVICE h264|hevc|vp9|mpeg4|h263 SEGMENT...     hw-test ref WIDTH HEIGHT FILE.nv12    the same hashes of plain frames
  * SEGMENT is FILE[@N][!|=]: the first N pieces of FILE (all of them without @N). Then "!" seeks by restarting the bitstream queue only, "=" both
- * queues, and nothing goes straight on. Lines: "f SEGMENT PIECE HASH". H.264 and HEVC need access unit delimiters, VP9 comes as IVF.
+ * queues, and nothing goes straight on. FILE.idx, if there, has the size of each piece. Lines: "f SEGMENT PIECE HASH". H.264 and HEVC need access unit delimiters, VP9 comes as IVF.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -25,6 +25,7 @@ static unsigned W, H;
 static struct v4l2_rect R;
 static struct seg { char *path; u8 *d; size_t n, *at; int num, flush; } sg[64];
 static int ns;
+static int i420;	/* HW_I420=1: HW_DUMP writes I420 */
 static FILE *dump;	/* HW_DUMP=FILE: the frames as plain NV12, for codecs that need not be exact */
 
 static void die(const char *s) { printf("FAIL %s: %s\n", s, strerror(errno)); exit(1); }
@@ -43,8 +44,16 @@ static void cut(struct seg *s, const char *codec)
 {
 	size_t i, cap = 4096; int vop = 0; const u8 *d = s->d;
 
+	char idx[4096]; FILE *f; unsigned long l;
+
 	s->at = malloc(cap * sizeof(size_t)); s->num = 0;
 #define START(x) do { if (s->num + 2 >= (int)cap) die("too many pieces"); s->at[s->num++] = (x); } while (0)
+	snprintf(idx, sizeof(idx), "%s.idx", s->path); f = fopen(idx, "r");
+	if (f) {
+		for (i = 0; i < s->n && fscanf(f, "%lu", &l) == 1; i += l) START(i);
+		fclose(f); if (i != s->n) die("the index does not fit the file");
+		s->at[s->num] = s->n; return;
+	}
 	if (!strcmp(codec, "vp9")) {
 		for (i = 32; i + 12 <= s->n; i += 12 + (d[i] | d[i + 1] << 8 | d[i + 2] << 16)) START(i);
 		s->at[s->num] = s->n; return;
@@ -100,6 +109,24 @@ static void cap_start(void)
 	for (int i = 0; i < nc; i++) queue(CAP, i, 0, 0, 0);
 	onoff(CAP, 1); changes++;
 }
+/* the frame as plain I420, as the md5 sums of the conformance streams want it; odd sizes too */
+static void dump_i420(int b)
+{
+	unsigned cw = (R.width + 1) / 2, ch = (R.height + 1) / 2; u8 *c = malloc(2 * cw * ch), line[8192];
+
+	for (int k = 0; k < 2; k++) {
+		u8 *s = k ? cb[b].p + W * H : cb[b].p; unsigned th = k ? 16 : 32, top = k ? R.top / 2 : R.top, n = k ? ch : R.height;
+
+		for (unsigned i = 0; i < n; i++) {
+			unsigned r = top + i; u8 *row = s + (r / th) * th * W + (r % th) * 16;
+
+			for (unsigned x = 0; x < W; x += 16) memcpy(line + x, row + x * th, 16);
+			if (!k) fwrite(line + R.left, 1, R.width, dump);
+			else for (unsigned x = 0; x < cw; x++) { c[i * cw + x] = line[R.left + 2 * x]; c[(ch + i) * cw + x] = line[R.left + 2 * x + 1]; }
+		}
+	}
+	fwrite(c, 2 * cw, ch, dump); free(c);
+}
 /* blocks of 16 pixels width; 32 lines of brightness, 16 of colour */
 static unsigned long long frame_hash(int b)
 {
@@ -113,9 +140,10 @@ static unsigned long long frame_hash(int b)
 
 			for (unsigned x = 0; x < W; x += 16) memcpy(line + x, row + x * th, 16);
 			h = hash(h, line + R.left, R.width);
-			if (dump) fwrite(line + R.left, 1, R.width, dump);
+			if (dump && !i420) fwrite(line + R.left, 1, R.width, dump);
 		}
 	}
+	if (dump && i420) dump_i420(b);
 	return h;
 }
 static int ref(int w, int h, const char *path)
@@ -139,6 +167,7 @@ int main(int ac, char **av)
 
 	if (ac == 5 && !strcmp(av[1], "ref")) return ref(atoi(av[2]), atoi(av[3]), av[4]);
 	if (ac < 4) return 2;
+	i420 = !!getenv("HW_I420"); if (getenv("HW_SECS")) end = now() + atoi(getenv("HW_SECS"));
 	if (getenv("HW_DUMP")) dump = fopen(getenv("HW_DUMP"), "wb");
 	setvbuf(stdout, NULL, _IOLBF, 0); c = av[2];
 	for (int i = 3; i < ac && ns < 64; i++, ns++) {

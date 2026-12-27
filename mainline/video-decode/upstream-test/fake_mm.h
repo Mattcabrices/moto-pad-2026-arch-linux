@@ -221,13 +221,26 @@ static int mm_infra_off(struct generic_pm_domain *d) { return mm_infra(d, false)
 static int mm_disp_on(struct generic_pm_domain *d) { mm.disp_on = true; return 0; }
 static int mm_disp_off(struct generic_pm_domain *d) { mm.disp_on = false; mm_reset(MM_LARB0); return 0; }
 
-/* A stand-in for the display: its own buffer and larb. "display" switches it on and off. */
+/* A stand-in for the display: its own buffer and larb. "display" switches it on (1) and off (0), takes the device away (2) and brings it back (3). */
 static int mm_display_set(const char *s, const struct kernel_param *kp)
 {
+	static struct device_node *np;
+	static struct device *parent;
 	int ret;
 
+	if (*s == '3')
+		return np && of_platform_device_create(np, NULL, parent) && mm.display ? 0 : -ENODEV;
 	if (!mm.display)
 		return -ENODEV;
+	if (*s == '2') {
+		struct device *d = mm.display;
+
+		np = of_node_get(d->of_node);
+		parent = d->parent;
+		mm.display = NULL;
+		of_platform_device_destroy(d, NULL);
+		return 0;
+	}
 	if (*s != '1')
 		return pm_runtime_put_sync(mm.display), 0;
 	ret = pm_runtime_resume_and_get(mm.display);

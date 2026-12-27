@@ -2,11 +2,16 @@
 
 By Matt Cabrices, for the Moto Pad 2026 (MT6835) on
 [jimmielin/xt2575-mainline-linux](https://github.com/jimmielin/xt2575-mainline-linux). Written with Claude (Anthropic); each patch says so.
+
+**None of this would run without the MT6835 port by Haipeng Lin ([@jimmielin](https://github.com/jimmielin)).** They also reviewed the IOMMU patches (the steps
+and the place of the alias come from that review) and pointed out that the undocumented USB bit cannot go upstream, which led to finding the one setting that matters. The decoder also uses Venkat Yadlapati's fixes for
+the VCP mailbox driver.
+
 Only `iommu-fix/` has been sent to the kernel mailing lists so far. Status of 2026-12-26:
 
 | Folder | What it is | Status |
 |---|---|---|
-| `iommu-fix/` | A use-after-free in mainline's MediaTek IOMMU driver | **Sent to the kernel mailing lists on 2026-12-26 (v1).** Waiting for review |
+| `iommu-fix/` | A use-after-free in mainline's MediaTek IOMMU driver | **Sent to the kernel mailing lists on 2026-12-26 (v1, `0001-*`).** Waiting for review. The `v2-*` files are the next version, not sent yet: also drops the references if the probe fails, and fixes a second use-after-free, of the page table's owner. Tested in an emulator with KASAN |
 | `usb-dts/` | The USB stall fix: one line, `mediatek,pre-emphasis = <3>` | For the tablet's board file, on top of jimmielin's tree without its patches 0296 to 0298 |
 | `usb/` | A new property for the receiver squelch threshold | **Held back.** Pre-emphasis alone fixes the stall, so there is no proof yet that a board needs this |
 | `vdec-rfc/` | The hardware video decoder, 11 patches and a cover letter | Runs on the tablet. A draft for discussion; needs the MT6835 basics in mainline first |

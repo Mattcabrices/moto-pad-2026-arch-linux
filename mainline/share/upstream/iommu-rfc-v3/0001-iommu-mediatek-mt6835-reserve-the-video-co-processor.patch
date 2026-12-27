@@ -12,6 +12,8 @@ Give MT6835 its own region table, with the range as a region of its own.
 mtk_iommu_get_resv_regions() then reserves it. The regions above 12 GiB
 are left out because no MT6835 larb uses them.
 
+Haipeng Lin pointed this out in the review of the first version.
+
 Written with Claude (Anthropic), which also wrote this changelog, and
 reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
 ---
