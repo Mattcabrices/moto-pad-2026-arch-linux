@@ -37,7 +37,8 @@ Checked on the tablet, frame by frame against software decoding: H.264, HEVC and
 middle; seeking and size changes within a stream; v4l2-compliance with its streaming tests, 55 of 55 for each of the three; through mpv's path also with B frames in the
 right order. MPEG-4 and H.263 play with only rounding differences. Not checked: hours of playback, long sleep.
 Known: when an HEVC stream goes from a cropped size (1080p) to one that is not cropped (720p), the firmware reports a picture 8 lines too short.
-The PC tests are `../83-check-upstream-vdec.sh` and `upstream-test/`, those for the tablet `upstream-test/hw-test.sh`.
+The PC tests are `../83-check-upstream-vdec.sh` and `upstream-test/`, those for the tablet `upstream-test/hw-test.sh`. Its `features` part
+adds 33 less common streams (interlaced, many slices, lossless, hidden frames and so on): every frame exact. Formats the chip cannot decode end cleanly.
 
 The rest of this page describes the first version.
 

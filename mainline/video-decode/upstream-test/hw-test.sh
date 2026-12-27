@@ -1,6 +1,7 @@
 #!/bin/bash
 # On the tablet as root, decoder loaded, hw-test (built from hw-test.c, static) next to this file: seeks, size changes, MPEG-4 and H.263.
 # hw-test.sh clips   makes the clips (once)     hw-test.sh run [h264|hevc|vp9]...     hw-test.sh old   MPEG-4 and H.263
+# hw-test.sh features [h264|hevc|vp9]...   less common streams, and formats that must be refused
 # hw-test.sh comp [h264|hevc|vp9]   v4l2-compliance with its streaming tests (needs gcc, python3)
 cd "$(dirname "$(realpath "$0")")" || exit 1; bad=0
 for v in /sys/class/video4linux/video*; do [ "$(cat "$v/name" 2>/dev/null)" != mtk-vcp-vdec ] || dev=/dev/${v##*/}; done
@@ -81,6 +82,69 @@ run() {
 		[ $c != hevc ] || { ./hw-test "$dev" hevc $b $d | grep -q "picture 1280x720" && echo "NEW: the firmware's crop bug is gone" || echo "KNOWN hevc 1080p, then 720p: picture 8 lines short (firmware)"; }
 	done
 }
+# Less common streams. "ok" must be exact; "no" is something the firmware does not decode: it must end with an error, and the next video must work.
+features() {
+	local x k c n z o m q j=0; mkdir -p feat
+	while read -r k c n z o; do
+		[ -n "$k" ] || continue; [ $# = 0 ] || [[ " $* " == *" $c "* ]] || continue
+		x=feat/$c-$n; m=$c; case $c in h264) o="-c:v libx264 -preset veryfast -x264-params aud=1:$o" ;; hevc) o="-c:v libx265 -preset ultrafast -x265-params aud=1:repeat-headers=1:log-level=error:$o" ;; vp9) m=ivf; o="-c:v libvpx-vp9 -deadline good -cpu-used 5 -row-mt 1 $o" ;; esac
+		[ -s $x ] || ( ffmpeg -v error -nostdin -y -f lavfi -i "testsrc2=size=$z:rate=30" -vf "noise=alls=6:allf=t:all_seed=7,format=$(case $n in *-10bit*) echo yuv420p10 ;; *-422) echo yuv422p ;; *-444) echo yuv444p ;; *-gray) echo gray ;; *) echo yuv420p ;; esac)" \
+			-frames:v 40 $o -f $m $x.tmp && ffmpeg -v error -nostdin -y -f $m -i $x.tmp -fps_mode passthrough -pix_fmt nv12 -f rawvideo $x.nv12 && ./hw-test ref ${z%x*} ${z#*x} $x.nv12 > $x.ref && mv $x.tmp $x; rm -f $x.nv12 ) &
+		j=$((j + 1)); [ $((j % 6)) != 0 ] || wait
+	done <<< "$FEATURES"; wait
+	while read -r k c n z o; do
+		[ -n "$k" ] || continue; [ $# = 0 ] || [[ " $* " == *" $c "* ]] || continue
+		x=feat/$c-$n; [ -s $x ] || { echo "FAIL $c $n: no clip"; bad=1; continue; }
+		if [ $k = ok ]; then t "$n" $c $x; continue; fi
+		q=$(timeout 20 ./hw-test "$dev" $c $x | tail -1)
+		if [ -z "$q" ] || [[ $q == OK* ]]; then echo "FAIL $c $n: not refused: ${q:-hangs}"; bad=1; else echo "PASS $c $n: refused: $q"; fi
+		t "after $n" $c feat/$c-plain
+	done <<< "$FEATURES"
+}
+FEATURES='
+ok h264 plain 640x480 bframes=2
+ok h264 baseline 640x480 bframes=0:cabac=0:8x8dct=0:weightp=0
+ok h264 slices 640x480 slices=8:bframes=2
+ok h264 refs16 640x480 ref=16:bframes=2:b-adapt=0
+ok h264 pyramid 640x480 bframes=8:b-adapt=0:b-pyramid=normal:weightb=1:weightp=2:ref=5
+ok h264 interlaced 640x480 tff=1:bframes=2
+ok h264 interlaced-1080 1920x1080 bff=1:bframes=2
+ok h264 opengop 640x480 open-gop=1:keyint=12:bframes=3:b-adapt=0
+ok h264 matrices 640x480 cqm=jvt:8x8dct=1
+ok h264 intra 640x480 keyint=1
+ok h264 refresh 640x480 intra-refresh=1:keyint=20:bframes=0
+ok h264 constrained 640x480 constrained-intra=1:bframes=2
+ok h264 nodeblock 640x480 no-deblock=1
+ok h264 lowqp 1280x720 qp=4
+ok h264 small 64x64 bframes=2
+ok h264 qcif 176x144 bframes=2
+ok h264 2560 2560x1440 bframes=2
+no h264 high-10bit 640x480 bframes=2
+no h264 high-422 640x480 bframes=2
+no h264 high-444 640x480 bframes=2
+ok hevc plain 640x480 bframes=2
+ok hevc slices 640x480 slices=4:bframes=2
+ok hevc ctu16 640x480 ctu=16:max-tu-size=16
+ok hevc ctu32 640x480 ctu=32
+ok hevc tools 640x480 ctu=64:rect=1:amp=1:tskip=1:sao=1:weightb=1:weightp=1:bframes=4:ref=4:tu-inter-depth=3:tu-intra-depth=3
+ok hevc nowpp 640x480 wpp=0:sao=0:deblock=0
+ok hevc matrices 640x480 scaling-list=default
+ok hevc opengop 640x480 open-gop=1:keyint=12:bframes=3:b-adapt=0
+ok hevc intra 640x480 keyint=1
+ok hevc lossless 640x480 lossless=1
+ok hevc small 64x64 ctu=16:max-tu-size=16
+ok hevc 2560 2560x1440 bframes=2
+no hevc main-422 640x480 bframes=2
+ok vp9 plain 640x480 -b:v 2M
+ok vp9 altref 640x480 -b:v 1M -lag-in-frames 16 -auto-alt-ref 1 -arnr-strength 4
+ok vp9 tiles 1920x1080 -b:v 4M -tile-columns 2 -tile-rows 1
+ok vp9 lossless 640x480 -lossless 1
+ok vp9 resilient 640x480 -b:v 2M -error-resilient 1 -frame-parallel 1
+ok vp9 small 64x64 -b:v 200k
+ok vp9 2560 2560x1440 -b:v 6M -deadline realtime -cpu-used 8
+no vp9 p2-10bit 640x480 -b:v 2M
+no vp9 p1-444 640x480 -b:v 2M
+'
 w=${1:-}; shift; [ $# -gt 0 ] || set -- h264 hevc vp9
-case $w in clips) clips; exit ;; run) run "$@" ;; old) old ;; comp) comp "$@" ;; *) echo "clips, run, old or comp"; exit 2 ;; esac
+case $w in clips) clips; exit ;; run) run "$@" ;; old) old ;; comp) comp "$@" ;; features) features "$@" ;; *) echo "clips, run, old, comp or features"; exit 2 ;; esac
 [ $bad = 0 ] && echo "ALL PASS" || echo "SOMETHING FAILED"; exit $bad

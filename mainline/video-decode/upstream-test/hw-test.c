@@ -133,8 +133,8 @@ static int ref(int w, int h, const char *path)
 }
 int main(int ac, char **av)
 {
-	struct v4l2_event_subscription sub = { .type = V4L2_EVENT_SOURCE_CHANGE }; struct v4l2_format f = { .type = OUT };
-	int fr[32], nf = 0, s = 0, k = 0, stop = 0, done = 0, change = 0, tail = 0; double end = now() + 50, t0 = now();
+	struct v4l2_event_subscription sub = { .type = V4L2_EVENT_SOURCE_CHANGE }, sube = { .type = V4L2_EVENT_EOS }; struct v4l2_format f = { .type = OUT };
+	int fr[32], nf = 0, s = 0, k = 0, stop = 0, done = 0, change = 0, tail = 0, eos = 0; double end = now() + 50, t0 = now();
 	const char *c;
 
 	if (ac == 5 && !strcmp(av[1], "ref")) return ref(atoi(av[2]), atoi(av[3]), av[4]);
@@ -158,7 +158,7 @@ int main(int ac, char **av)
 				   !strcmp(c, "h263") ? V4L2_PIX_FMT_H263 : V4L2_PIX_FMT_H264;
 	f.fmt.pix_mp.width = 640; f.fmt.pix_mp.height = 480; f.fmt.pix_mp.num_planes = 1; f.fmt.pix_mp.plane_fmt[0].sizeimage = 2 << 20;
 	if (ioctl(fd, VIDIOC_S_FMT, &f)) die("S_FMT");
-	if (ioctl(fd, VIDIOC_SUBSCRIBE_EVENT, &sub)) die("SUBSCRIBE_EVENT");
+	if (ioctl(fd, VIDIOC_SUBSCRIBE_EVENT, &sub) || ioctl(fd, VIDIOC_SUBSCRIBE_EVENT, &sube)) die("SUBSCRIBE_EVENT");
 	no = buffers(OUT, 6); for (; nf < no; nf++) fr[nf] = nf;
 	onoff(OUT, 1);
 	while (!done && now() < end) {
@@ -185,7 +185,7 @@ int main(int ac, char **av)
 		}
 		if (s == ns && !stop) { struct v4l2_decoder_cmd cmd = { .cmd = V4L2_DEC_CMD_STOP }; if (ioctl(fd, VIDIOC_DECODER_CMD, &cmd)) die("STOP"); stop = 1; }
 		pf.events = POLLIN | POLLPRI | (nf < no ? POLLOUT : 0); poll(&pf, 1, 100);
-		while (!ioctl(fd, VIDIOC_DQEVENT, &e)) change |= e.type == V4L2_EVENT_SOURCE_CHANGE;
+		while (!ioctl(fd, VIDIOC_DQEVENT, &e)) { change |= e.type == V4L2_EVENT_SOURCE_CHANGE; eos |= stop && e.type == V4L2_EVENT_EOS; }
 		for (;;) {
 			struct v4l2_plane p[1] = {}; struct v4l2_buffer b = { .type = OUT, .memory = V4L2_MEMORY_MMAP, .m.planes = p, .length = 1 };
 
@@ -202,7 +202,8 @@ int main(int ac, char **av)
 			}
 			if (b.flags & V4L2_BUF_FLAG_LAST) tail = 1; else queue(CAP, b.index, 0, 0, 0);
 		}
-		while (!ioctl(fd, VIDIOC_DQEVENT, &e)) change |= e.type == V4L2_EVENT_SOURCE_CHANGE;
+		while (!ioctl(fd, VIDIOC_DQEVENT, &e)) { change |= e.type == V4L2_EVENT_SOURCE_CHANGE; eos |= stop && e.type == V4L2_EVENT_EOS; }
+		if (eos && !nc && !change) { printf("FAIL: the stream ended without a header that the decoder knows\n"); return 1; }
 		if (change && (!nc || tail)) { change = tail = 0; cap_start(); }
 		else if (tail && stop) done = 1;
 	}

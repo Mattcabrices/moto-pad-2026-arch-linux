@@ -35,6 +35,14 @@ Tested on the tablet, 7.4 with this series, 2026-12-26:
   preloaded library selected the other two
 - seeking (restarting one queue or both) and size changes in the stream, in
   H.264, HEVC and VP9: every frame right, none missing. One exception below
+- 33 less common streams, 64x64 to 2560x1440, every frame exact. H.264:
+  constrained baseline, interlaced (MBAFF), 8 slices, 16 references,
+  B pyramid, open GOP, intra refresh, scaling matrices. HEVC: CTU sizes 16
+  to 64, slices, AMP, transform skip, scaling lists, lossless. VP9: hidden
+  frames, tiles, lossless, error resilient. All made with x264, x265 and
+  libvpx; the official conformance streams have not been run
+- 4:2:2, 4:4:4 and 10 bit end without a frame, and the next video works.
+  The profile controls say what is supported
 - MPEG-4 and H.263: every frame, at least 48 dB PSNR against FFmpeg (they
   are not defined bit-exactly)
 - a 3840x2160 stream ends with an error, as the firmware's limit is
@@ -56,6 +64,10 @@ Not tested, not known:
   the firmware accepts the calls, but the VCP's power domain, which stays
   on, keeps the IOMMU's domain on as well, so nothing was lost in sleep
 - what keeping these domains on costs in system sleep
+
+- 10 bit HEVC was not tried
+- the firmware skips H.264 and HEVC in 4:2:2 and 4:4:4 without an error, so
+  such a stream ends without a source change event
 
 Questions:
 - The MT6983 driver [1] talks to a similar firmware with another message
