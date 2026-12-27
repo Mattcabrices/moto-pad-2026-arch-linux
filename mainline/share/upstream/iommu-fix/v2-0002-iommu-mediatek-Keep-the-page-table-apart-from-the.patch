@@ -23,7 +23,9 @@ IOMMU sets a fault handler. Call the tracepoint directly instead, and
 always print the fault.
 
 Found by reading the code, and reproduced under QEMU with KASAN, by
-removing the first device and adding it again. Not tested on hardware.
+removing the first device and adding it again. An MT6835 tablet runs with
+it (display, video decoder, system sleep), but its first device, the
+display, was never removed there.
 
 Found and written with Claude (Anthropic), which also wrote this
 changelog.
