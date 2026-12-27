@@ -8,6 +8,32 @@ and talks to it. No firmware is included here and none is needed.
 **Experimental.** It has run on one tablet, an XT2575-4, since 2026-12-26. Written with a lot of help from Claude Code, checked by comparing decoded
 pictures with software decoding, and not reviewed by a kernel maintainer.
 
+## Two versions
+
+| | Where | State |
+|---|---|---|
+| **New, written for mainline** | `../share/upstream/vdec-rfc/`, 11 draft patches and a cover letter | Runs on the tablet since 2026-12-26 evening. This one is meant to go into Linux |
+| First version | `vdec/`, `vcp-start/`, `iommu/` | Works, but is a driver of its own beside the kernel's. Kept until the new one has run for longer |
+
+The new version uses what the kernel already has: the co-processor is a `remoteproc` with the existing VCP mailbox driver, memory goes through the normal IOMMU driver, and
+the decoder is an ordinary platform driver, `mtk-vcp-vdec`, set up from the device tree. It does not reserve 276 MiB. mpv and Firefox work with both.
+
+To build it, take the port at `96ac02f92f0c` and apply, in this order:
+1. `../share/upstream/iommu-rfc-v2/` (3 patches: the hypervisor's copy of the page table)
+2. `mailbox: mtk-vcp-mailbox` fixes by Venkat Yadlapati (4 patches, patchwork series 1241711)
+3. `../share/upstream/iommu-fix/` (1 patch: **a fix for a use-after-free in mainline's own MediaTek IOMMU driver**, which reloading the decoder runs into)
+4. `media: v4l2: Add the MediaTek MT21S tiled NV12 format` (patch 1 of patchwork series 1241797)
+5. `../share/upstream/vdec-rfc/`
+
+Load `mtk-vcp-mailbox`, `mtk_vcp` and `mtk-vcp-vdec` before the tablet sleeps for the first time after a start; otherwise the co-processor's firmware does not start until
+the next restart.
+
+Checked on the tablet, frame by frame against software decoding: H.264, HEVC and VP9 at 1080p, four videos at once, five times sleep, reloading, players killed in the
+middle, v4l2-compliance 48 of 48; through mpv's path also with B frames in the right order. Not checked: hours of playback, long sleep, MPEG-4, H.263.
+The PC tests are `../83-check-upstream-vdec.sh` and `upstream-test/`.
+
+The rest of this page describes the first version.
+
 ## What works
 
 | | |

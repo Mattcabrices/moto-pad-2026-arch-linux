@@ -3,13 +3,14 @@
 # desktop, GPU rendering (hybris-run). Installed as /usr/local/bin/mpv, ahead of /usr/bin/mpv in PATH.
 # H.264, HEVC, VP9, MPEG-4 and H.263 up to 2560x1440 (8-bit) decode in hardware; anything else (AV1, 10-bit, larger)
 # falls back to software automatically. Plain software decoding: mpv --hwdec=no ...
-# Mainline kernel (7.x): Mesa drives the GPU. If our decoder driver is loaded (pad-vdec, mainline/video-decode/vdec),
+# Mainline kernel (7.x): Mesa drives the GPU. If our decoder driver is loaded (pad-vdec, or the newer mtk-vcp-vdec),
 # H.264, HEVC and VP9 decode in hardware, otherwise everything decodes on the CPU. Measured there: --vo=gpu drops far
 # fewer frames than the default gpu-next, and 1080p60 needs mpv's audio timing plus the two fast cores to drop none.
 case $(uname -r) in 5.15.*) ;; *)
   OPT=(--hwdec=no) L=/usr/local/lib
   for v in /sys/class/video4linux/video*; do
-    [ "$(cat "$v/name" 2>/dev/null)" = pad-vdec ] && [ -w "/dev/${v##*/}" ] && [ -e $L/libmpv-v4l2-flush.so ] || continue
+    case $(cat "$v/name" 2>/dev/null) in pad-vdec|mtk-vcp-vdec) ;; *) continue ;; esac
+    [ -w "/dev/${v##*/}" ] && [ -e $L/libmpv-v4l2-flush.so ] || continue
     export LD_PRELOAD=$L/libmtk-v4l2-shim.so:$L/libmpv-v4l2-flush.so${LD_PRELOAD:+:$LD_PRELOAD} MTK_V4L2_SHIM_CPUS=6-7
     OPT=(--hwdec=v4l2m2m-copy); break
   done

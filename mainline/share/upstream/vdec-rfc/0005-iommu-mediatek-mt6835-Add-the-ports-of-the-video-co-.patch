@@ -1,0 +1,141 @@
+From c240c302a1aadc35c098a9432d3f9b967664a7f8 Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 18:29:07 -0500
+Subject: [RFC PATCH 05/11] iommu/mediatek: mt6835: Add the ports of the video
+ co-processor
+
+The VCP reaches memory through four ports of the multimedia IOMMU. They
+are not behind an SMI larb: the hardware counts them as larb 22, and there
+is nothing to set up for them. The firmware expects the buffers of each
+port in an address range of its own.
+
+Add a region for each port, and end the one for the other multimedia
+devices below them, so that nothing else is mapped there. For a larb
+that does not exist, link the consumer to the SMI common instead, which
+keeps the IOMMU awake.
+
+Written with Claude (Anthropic), which also wrote this changelog, and
+reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+---
+ drivers/iommu/mtk_iommu.c | 39 +++++++++++++++++++++++++++++++++------
+ 1 file changed, 33 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
+index ede102f..96b4c83 100644
+--- a/drivers/iommu/mtk_iommu.c
++++ b/drivers/iommu/mtk_iommu.c
+@@ -230,6 +230,7 @@ struct mtk_iommu_plat_data {
+ 		 *              [2] = { [1] = BIT(0) }
+ 		 */
+ 		const u32	(*iova_region_larb_msk)[MTK_LARB_NR_MAX];
++		u32	no_larb_msk; /* larb ids that stand for ports without a larb */
+ 	};
+ 
+ 	/*
+@@ -699,6 +700,8 @@ static int mtk_iommu_config(struct mtk_iommu_data *data, struct device *dev,
+ 	if (MTK_IOMMU_IS_TYPE(data->plat_data, MTK_IOMMU_TYPE_MM)) {
+ 		/* All ports should be in the same larb. just use 0 here */
+ 		larbid = MTK_M4U_TO_LARB(fwspec->ids[0]);
++		if (data->plat_data->no_larb_msk & BIT(larbid))
++			return 0;
+ 		larb_mmu = &data->larb_imu[larbid];
+ 		region = data->plat_data->iova_region + regionid;
+ 
+@@ -970,6 +973,14 @@ static phys_addr_t mtk_iommu_iova_to_phys(struct iommu_domain *domain,
+ 	return pa;
+ }
+ 
++/* The device to keep awake for a larb's ports: the larb, or what is behind it if there is none */
++static struct device *mtk_iommu_get_larbdev(struct mtk_iommu_data *data, unsigned int larbid)
++{
++	if (data->plat_data->no_larb_msk & BIT(larbid))
++		return data->smicomm_dev;
++	return data->larb_imu[larbid].dev;
++}
++
+ static struct iommu_device *mtk_iommu_probe_device(struct device *dev)
+ {
+ 	struct iommu_fwspec *fwspec = dev_iommu_fwspec_get(dev);
+@@ -1007,7 +1018,7 @@ static struct iommu_device *mtk_iommu_probe_device(struct device *dev)
+ 	}
+ 
+ 	for_each_set_bit(larbid, &larbid_msk, 32) {
+-		larbdev = data->larb_imu[larbid].dev;
++		larbdev = mtk_iommu_get_larbdev(data, larbid);
+ 		if (!larbdev)
+ 			return ERR_PTR(-EINVAL);
+ 
+@@ -1023,7 +1034,7 @@ static struct iommu_device *mtk_iommu_probe_device(struct device *dev)
+ 
+ link_remove:
+ 	for_each_set_bit(i, &larbid_msk, larbid) {
+-		larbdev = data->larb_imu[i].dev;
++		larbdev = mtk_iommu_get_larbdev(data, i);
+ 		device_link_remove(dev, larbdev);
+ 	}
+ 
+@@ -1048,7 +1059,7 @@ static void mtk_iommu_release_device(struct device *dev)
+ 	}
+ 
+ 	for_each_set_bit(larbid, &larbid_msk, 32) {
+-		larbdev = data->larb_imu[larbid].dev;
++		larbdev = mtk_iommu_get_larbdev(data, larbid);
+ 		device_link_remove(dev, larbdev);
+ 	}
+ }
+@@ -1715,6 +1726,9 @@ static const unsigned int mt8192_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK
+ 	[5] = {[14] = BIT(4) | BIT(5)},		/* larb14 port4/5 */
+ };
+ 
++/* The number of the video co-processor's ports, which are not behind a larb */
++#define MT6835_VCP_LARBID	22
++
+ /*
+  * The display (larb0/1) and MDP (larb2) only issue 32-bit addresses, so
+  * they stay in the first 4 GiB.
+@@ -1722,19 +1736,31 @@ static const unsigned int mt8192_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK
+ static const struct mtk_iommu_iova_region mt6835_multi_dom[] = {
+ 	{ .iova_base = 0x0,		.size = MTK_IOMMU_IOVA_SZ_4G},	/* 0 ~ 4G,  */
+ 	#if IS_ENABLED(CONFIG_ARCH_DMA_ADDR_T_64BIT)
+-	{ .iova_base = SZ_4G,		.size = MTK_IOMMU_IOVA_SZ_4G},	/* 4G ~ 8G */
++	{ .iova_base = SZ_4G,		.size = SZ_2G + SZ_512M},	/* 4G ~ 6.5G */
+ 	{ .iova_base = SZ_4G * 2,	.size = MTK_IOMMU_IOVA_SZ_4G},	/* 8G ~ 12G */
+ 
+-	/* No larb: only here to be reserved within 4G ~ 8G */
++	/* No larb: only here to be reserved within 4G ~ 6.5G */
+ 	{ .iova_base = MT6835_FW_IOVA_BASE, .size = MT6835_FW_IOVA_SIZE},
++
++	/* The co-processor's ports */
++	{ .iova_base = 0x1a0000000ULL,	.size = SZ_512M},	/* bitstream */
++	{ .iova_base = 0x1c0000000ULL,	.size = SZ_512M},	/* encoder */
++	{ .iova_base = 0x1e0000000ULL,	.size = SZ_256M},	/* firmware */
++	{ .iova_base = 0x1f0000000ULL,	.size = SZ_256M - SZ_8M},	/* work memory */
+ 	#endif
+ };
+ 
+-static const u32 mt6835_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK_LARB_NR_MAX] = {
++static const u32 mt6835_larb_region_msk[ARRAY_SIZE(mt6835_multi_dom)][MTK_LARB_NR_MAX] = {
+ 	[0] = {~0, ~0, ~0},				/* larb0/1/2 */
+ 	[1] = {[4] = ~0, [7] = ~0},			/* larb4/7 */
+ 	[2] = {[9] = ~0, [13] = ~0, [16] = ~0,		/* larb9/13/16/17/20 */
+ 	       [17] = ~0, [20] = ~0},
++	#if IS_ENABLED(CONFIG_ARCH_DMA_ADDR_T_64BIT)
++	[4] = {[MT6835_VCP_LARBID] = BIT(0)},		/* co-processor */
++	[5] = {[MT6835_VCP_LARBID] = BIT(1)},
++	[6] = {[MT6835_VCP_LARBID] = BIT(2)},
++	[7] = {[MT6835_VCP_LARBID] = BIT(3)},
++	#endif
+ };
+ 
+ static const struct mtk_iommu_plat_data mt6835_data_mm = {
+@@ -1748,6 +1774,7 @@ static const struct mtk_iommu_plat_data mt6835_data_mm = {
+ 	.iova_region	= mt6835_multi_dom,
+ 	.iova_region_nr	= ARRAY_SIZE(mt6835_multi_dom),
+ 	.iova_region_larb_msk = mt6835_larb_region_msk,
++	.no_larb_msk	= BIT(MT6835_VCP_LARBID),
+ 	.larbid_remap	= {{0}, {1}, {MTK_INVALID_LARBID, MTK_INVALID_LARBID, 2},
+ 			   {MTK_INVALID_LARBID, 20, 9}, {7}, {4},
+ 			   {13, 17}, {MTK_INVALID_LARBID, 16}},
+-- 
+2.98.0
+

@@ -1,0 +1,152 @@
+From 02e3925ed45a53638268a017981a8da8d575a70f Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 18:29:10 -0500
+Subject: [RFC PATCH 11/11] arm64: dts: mediatek: mt6835: Add the video decoder
+
+Add the video co-processor with its mailboxes, and the video decoder with
+its clocks and SMI larb.
+
+Written with Claude (Anthropic), which also wrote this changelog, and
+reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+---
+ arch/arm64/boot/dts/mediatek/mt6835.dtsi | 106 ++++++++++++++++++++++-
+ 1 file changed, 103 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6835.dtsi b/arch/arm64/boot/dts/mediatek/mt6835.dtsi
+index ce2bbf5..5ce0977 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6835.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6835.dtsi
+@@ -1163,6 +1163,50 @@ consys: consys@18002000 {
+ 			emi-max-addr = <0x80000000>;
+ 		};
+ 
++		video-codec@16000000 {
++			compatible = "mediatek,mt6835-vcodec-dec";
++			reg = <0 0x16000000 0 0x2e000>;
++			interrupts = <GIC_SPI 488 IRQ_TYPE_LEVEL_HIGH 0>;
++			clocks = <&vdecsys CLK_VDEC_CORE>;
++			assigned-clocks = <&topckgen CLK_TOP_VDEC_SEL>;
++			assigned-clock-parents = <&topckgen CLK_TOP_MAINPLL_D5_D2>;
++			power-domains = <&spm MT6835_POWER_DOMAIN_VDE0>;
++			iommus = <&iommu_mm M4U_L4_P0_HW_VDEC_MC_EXT>,
++				 <&iommu_mm M4U_L4_P2_HW_VDEC_PP_EXT>,
++				 <&iommu_mm M4U_L4_P3_HW_VDEC_PRED_RD_EXT>,
++				 <&iommu_mm M4U_L4_P4_HW_VDEC_PRED_WR_EXT>,
++				 <&iommu_mm M4U_L4_P5_HW_VDEC_PPWRAP_EXT>,
++				 <&iommu_mm M4U_L4_P6_HW_VDEC_TILE_EXT>,
++				 <&iommu_mm M4U_L4_P7_HW_VDEC_VLD_EXT>,
++				 <&iommu_mm M4U_L4_P8_HW_VDEC_VLD2_EXT>,
++				 <&iommu_mm M4U_L4_P9_HW_VDEC_AVC_MV_EXT>;
++			mediatek,vcp = <&vcp>;
++
++			bitstream {
++				iommus = <&iommu_mm M4U_L22_P0_VCP_BITSTREAM>;
++			};
++
++			work-memory {
++				iommus = <&iommu_mm M4U_L22_P3_VCP_WORK>;
++			};
++		};
++
++		larb4: smi@1602e000 {
++			compatible = "mediatek,mt6835-smi-larb";
++			reg = <0 0x1602e000 0 0x1000>;
++			clocks = <&vdecsys CLK_VDEC_LARB>, <&vdecsys CLK_VDEC_LARB>;
++			clock-names = "apb", "smi";
++			mediatek,larb-id = <4>;
++			mediatek,smi = <&smi_common>;
++			power-domains = <&spm MT6835_POWER_DOMAIN_VDE0>;
++		};
++
++		vdecsys: clock-controller@1602f000 {
++			compatible = "mediatek,mt6835-vdecsys";
++			reg = <0 0x1602f000 0 0x1000>;
++			#clock-cells = <1>;
++		};
++
+ 		cam_sub1_bus: syscon@1a00c000 {
+ 			compatible = "mediatek,mt6835-cam-sub1-bus", "syscon";
+ 			reg = <0 0x1a00c000 0 0x1000>;
+@@ -1267,8 +1311,9 @@ power-domain@MT6835_POWER_DOMAIN_ISP_IPE {
+ 
+ 					power-domain@MT6835_POWER_DOMAIN_VDE0 {
+ 						reg = <MT6835_POWER_DOMAIN_VDE0>;
+-						clocks = <&topckgen CLK_TOP_VDEC_SEL>;
+-						clock-names = "vde";
++						clocks = <&topckgen CLK_TOP_VDEC_SEL>,
++							 <&vdecsys CLK_VDEC_LARB>;
++						clock-names = "vde", "vde-0";
+ 						#power-domain-cells = <0>;
+ 					};
+ 
+@@ -1415,11 +1460,66 @@ iommu_mm: iommu@1e802000 {
+ 			compatible = "mediatek,mt6835-iommu-mm";
+ 			reg = <0 0x1e802000 0 0x1000>;
+ 			interrupts = <GIC_SPI 278 IRQ_TYPE_LEVEL_HIGH 0>;
+-			mediatek,larbs = <&larb0>, <&larb1>;
++			mediatek,larbs = <&larb0>, <&larb1>, <&larb4>;
+ 			power-domains = <&spm MT6835_POWER_DOMAIN_MM_INFRA>;
+ 			#iommu-cells = <1>;
+ 		};
+ 
++		vcp: remoteproc@1ea00000 {
++			compatible = "mediatek,mt6835-vcp";
++			reg = <0 0x1ea00000 0 0x20000>,
++			      <0 0x1ec24000 0 0x1000>,
++			      <0 0x1ec30000 0 0x1000>;
++			reg-names = "sram", "cfg", "core";
++			clocks = <&topckgen CLK_TOP_MMUP_SEL>;
++			assigned-clocks = <&topckgen CLK_TOP_MMUP_SEL>;
++			assigned-clock-parents = <&topckgen CLK_TOP_MAINPLL_D5_D2>;
++			power-domains = <&spm MT6835_POWER_DOMAIN_MM_PROC_DORMANT>;
++			iommus = <&iommu_mm M4U_L22_P2_VCP>;
++			mboxes = <&vcp_mbox0>, <&vcp_mbox1>, <&vcp_mbox2>,
++				 <&vcp_mbox3>, <&vcp_mbox4>;
++		};
++
++		vcp_mbox0: mailbox@1ecfb000 {
++			compatible = "mediatek,mt6835-vcp-mbox",
++				     "mediatek,mt8196-vcp-mbox";
++			reg = <0 0x1ecfb000 0 0x1000>;
++			interrupts = <GIC_SPI 202 IRQ_TYPE_LEVEL_HIGH 0>;
++			#mbox-cells = <0>;
++		};
++
++		vcp_mbox1: mailbox@1ecfc000 {
++			compatible = "mediatek,mt6835-vcp-mbox",
++				     "mediatek,mt8196-vcp-mbox";
++			reg = <0 0x1ecfc000 0 0x1000>;
++			interrupts = <GIC_SPI 203 IRQ_TYPE_LEVEL_HIGH 0>;
++			#mbox-cells = <0>;
++		};
++
++		vcp_mbox2: mailbox@1ecfd000 {
++			compatible = "mediatek,mt6835-vcp-mbox",
++				     "mediatek,mt8196-vcp-mbox";
++			reg = <0 0x1ecfd000 0 0x1000>;
++			interrupts = <GIC_SPI 204 IRQ_TYPE_LEVEL_HIGH 0>;
++			#mbox-cells = <0>;
++		};
++
++		vcp_mbox3: mailbox@1ecfe000 {
++			compatible = "mediatek,mt6835-vcp-mbox",
++				     "mediatek,mt8196-vcp-mbox";
++			reg = <0 0x1ecfe000 0 0x1000>;
++			interrupts = <GIC_SPI 205 IRQ_TYPE_LEVEL_HIGH 0>;
++			#mbox-cells = <0>;
++		};
++
++		vcp_mbox4: mailbox@1ecff000 {
++			compatible = "mediatek,mt6835-vcp-mbox",
++				     "mediatek,mt8196-vcp-mbox";
++			reg = <0 0x1ecff000 0 0x1000>;
++			interrupts = <GIC_SPI 206 IRQ_TYPE_LEVEL_HIGH 0>;
++			#mbox-cells = <0>;
++		};
++
+ 		mdpsys: clock-controller@1f000000 {
+ 			compatible = "mediatek,mt6835-mdpsys";
+ 			reg = <0 0x1f000000 0 0x1000>;
+-- 
+2.98.0
+

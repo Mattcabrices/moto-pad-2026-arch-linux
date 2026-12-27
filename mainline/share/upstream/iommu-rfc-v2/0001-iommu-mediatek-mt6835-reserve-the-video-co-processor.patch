@@ -1,0 +1,60 @@
+From 1db15fa0f14f3e17ee7884a25e67df2dddb16770 Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 16:17:17 -0500
+Subject: [RFC PATCH v2 1/3] iommu/mediatek: mt6835: reserve the video
+ co-processor's firmware range
+
+MediaTek's GenieZone hypervisor maps the firmware of the MT6835 video
+co-processor at 0x106000000. That lies in the 4 to 8 GiB region used by
+larb 4 and 7, so the DMA API could hand out the same addresses.
+
+Give MT6835 its own region table, with the range as a region of its own.
+mtk_iommu_get_resv_regions() then reserves it. The regions above 12 GiB
+are left out because no MT6835 larb uses them.
+
+Written with Claude (Anthropic), which also wrote this changelog, and
+reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+---
+ drivers/iommu/mtk_iommu.c | 19 +++++++++++++++++--
+ 1 file changed, 17 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
+index 25cd40b..c5da3be 100644
+--- a/drivers/iommu/mtk_iommu.c
++++ b/drivers/iommu/mtk_iommu.c
+@@ -1618,6 +1618,21 @@ static const unsigned int mt8192_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK
+  * The display (larb0/1) and MDP (larb2) only issue 32-bit addresses, so
+  * they stay in the first 4 GiB.
+  */
++/* The hypervisor maps the video co-processor's firmware here by itself. */
++#define MT6835_FW_IOVA_BASE	0x106000000ULL
++#define MT6835_FW_IOVA_SIZE	SZ_32M
++
++static const struct mtk_iommu_iova_region mt6835_multi_dom[] = {
++	{ .iova_base = 0x0,		.size = MTK_IOMMU_IOVA_SZ_4G},	/* 0 ~ 4G,  */
++	#if IS_ENABLED(CONFIG_ARCH_DMA_ADDR_T_64BIT)
++	{ .iova_base = SZ_4G,		.size = MTK_IOMMU_IOVA_SZ_4G},	/* 4G ~ 8G */
++	{ .iova_base = SZ_4G * 2,	.size = MTK_IOMMU_IOVA_SZ_4G},	/* 8G ~ 12G */
++
++	/* No larb: only here to be reserved within 4G ~ 8G */
++	{ .iova_base = MT6835_FW_IOVA_BASE, .size = MT6835_FW_IOVA_SIZE},
++	#endif
++};
++
+ static const u32 mt6835_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK_LARB_NR_MAX] = {
+ 	[0] = {~0, ~0, ~0},				/* larb0/1/2 */
+ 	[1] = {[4] = ~0, [7] = ~0},			/* larb4/7 */
+@@ -1632,8 +1647,8 @@ static const struct mtk_iommu_plat_data mt6835_data_mm = {
+ 	.inv_sel_reg	= REG_MMU_INV_SEL_GEN2,
+ 	.banks_num	= 1,
+ 	.banks_enable	= {true},
+-	.iova_region	= mt8192_multi_dom,
+-	.iova_region_nr	= ARRAY_SIZE(mt8192_multi_dom),
++	.iova_region	= mt6835_multi_dom,
++	.iova_region_nr	= ARRAY_SIZE(mt6835_multi_dom),
+ 	.iova_region_larb_msk = mt6835_larb_region_msk,
+ 	.larbid_remap	= {{0}, {1}, {MTK_INVALID_LARBID, MTK_INVALID_LARBID, 2},
+ 			   {MTK_INVALID_LARBID, 20, 9}, {7}, {4},
+-- 
+2.98.0
+

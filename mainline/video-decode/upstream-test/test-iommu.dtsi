@@ -1,0 +1,45 @@
+/* Like test.dtsi, with the real IOMMU and SMI drivers in between. Addresses and port numbers as in mt6835.dtsi: larb * 32 + port. */
+/ {
+	padpd: power-controller { compatible = "fake,power"; #power-domain-cells = <1>; phandle = <0xf001>; };
+	padck: clock-controller { compatible = "fake,clocks"; #clock-cells = <1>; phandle = <0xf002>; };
+	mmbus {
+		compatible = "simple-bus"; #address-cells = <2>; #size-cells = <2>; ranges; dma-coherent;
+		interrupt-parent = <GIC>;
+		smi@1e801000 { compatible = "mediatek,mt6835-smi-common"; reg = <0 0x1e801000 0 0x1000>; phandle = <0xf020>;
+			clocks = <0xf002 6>, <0xf002 6>, <0xf002 6>, <0xf002 6>; clock-names = "apb", "smi", "gals0", "gals1"; power-domains = <0xf001 2>; };
+		smi@14021000 { compatible = "mediatek,mt6835-smi-larb"; reg = <0 0x14021000 0 0x1000>; phandle = <0xf021>;
+			clocks = <0xf002 7>, <0xf002 7>; clock-names = "apb", "smi"; mediatek,larb-id = <0>; mediatek,smi = <0xf020>; power-domains = <0xf001 3>; };
+		smi@1602e000 { compatible = "mediatek,mt6835-smi-larb"; reg = <0 0x1602e000 0 0x1000>; phandle = <0xf022>;
+			clocks = <0xf002 5>, <0xf002 5>; clock-names = "apb", "smi"; mediatek,larb-id = <4>; mediatek,smi = <0xf020>; power-domains = <0xf001 0>; };
+		iommu@1e802000 { compatible = "mediatek,mt6835-iommu-mm"; reg = <0 0x1e802000 0 0x1000>; interrupts = <0 178 4>;
+			mediatek,larbs = <0xf021>, <0xf022>; power-domains = <0xf001 2>; #iommu-cells = <1>; phandle = <0xf023>; };
+		display { compatible = "fake,display"; iommus = <0xf023 0>, <0xf023 1>; power-domains = <0xf001 3>; };
+		remoteproc@1ea00000 {
+			compatible = "mediatek,mt6835-vcp"; phandle = <0xf003>;
+			reg = <0 0x1ea00000 0 0x20000>, <0 0x1ec24000 0 0x1000>, <0 0x1ec30000 0 0x1000>;
+			reg-names = "sram", "cfg", "core";
+			clocks = <0xf002 2>; assigned-clocks = <0xf002 2>; assigned-clock-parents = <0xf002 1>;
+			power-domains = <0xf001 1>; iommus = <0xf023 706>;
+			mboxes = <0xf010>, <0xf011>, <0xf012>, <0xf013>, <0xf014>;
+		};
+		mailbox@1ecfb000 { compatible = "mediatek,mt6835-vcp-mbox", "mediatek,mt8196-vcp-mbox"; reg = <0 0x1ecfb000 0 0x1000>;
+			interrupts = <0 202 4>; #mbox-cells = <0>; phandle = <0xf010>; };
+		mailbox@1ecfc000 { compatible = "mediatek,mt6835-vcp-mbox", "mediatek,mt8196-vcp-mbox"; reg = <0 0x1ecfc000 0 0x1000>;
+			interrupts = <0 203 4>; #mbox-cells = <0>; phandle = <0xf011>; };
+		mailbox@1ecfd000 { compatible = "mediatek,mt6835-vcp-mbox", "mediatek,mt8196-vcp-mbox"; reg = <0 0x1ecfd000 0 0x1000>;
+			interrupts = <0 204 4>; #mbox-cells = <0>; phandle = <0xf012>; };
+		mailbox@1ecfe000 { compatible = "mediatek,mt6835-vcp-mbox", "mediatek,mt8196-vcp-mbox"; reg = <0 0x1ecfe000 0 0x1000>;
+			interrupts = <0 205 4>; #mbox-cells = <0>; phandle = <0xf013>; };
+		mailbox@1ecff000 { compatible = "mediatek,mt6835-vcp-mbox", "mediatek,mt8196-vcp-mbox"; reg = <0 0x1ecff000 0 0x1000>;
+			interrupts = <0 206 4>; #mbox-cells = <0>; phandle = <0xf014>; };
+		video-codec@16000000 {
+			compatible = "mediatek,mt6835-vcodec-dec";
+			reg = <0 0x16000000 0 0x2e000>; interrupts = <0 188 4>;
+			clocks = <0xf002 4>; assigned-clocks = <0xf002 3>; assigned-clock-parents = <0xf002 1>;
+			power-domains = <0xf001 0>; mediatek,vcp = <0xf003>;
+			iommus = <0xf023 128>, <0xf023 130>, <0xf023 131>, <0xf023 132>, <0xf023 133>, <0xf023 134>, <0xf023 135>, <0xf023 136>, <0xf023 137>;
+			bitstream { iommus = <0xf023 704>; };
+			work-memory { iommus = <0xf023 707>; };
+		};
+	};
+};

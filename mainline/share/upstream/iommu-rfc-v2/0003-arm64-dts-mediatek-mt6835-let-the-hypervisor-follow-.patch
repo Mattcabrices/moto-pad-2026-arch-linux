@@ -1,0 +1,35 @@
+From 1247b56bef0fc03d0a155fab6af3a06533685666 Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 16:17:17 -0500
+Subject: [RFC PATCH v2 3/3] arm64: dts: mediatek: mt6835: let the hypervisor
+ follow the IOMMU table
+
+The hypervisor looks for the alias "mtksmmu0" at power-on. With it, the
+video co-processor can reach buffers that Linux maps.
+
+This needs the driver change before it: without that, nothing keeps the
+hypervisor's copy of the page table current and the display loses its
+buffers.
+
+Written with Claude (Anthropic), which also wrote this changelog, and
+reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+---
+ arch/arm64/boot/dts/mediatek/mt6835.dtsi | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6835.dtsi b/arch/arm64/boot/dts/mediatek/mt6835.dtsi
+index 45a891a..ce2bbf5 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6835.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6835.dtsi
+@@ -23,6 +23,8 @@
+ 	#size-cells = <2>;
+ 
+ 	aliases {
++		/* Read by the hypervisor at power-on: see mtk_iommu_hyp_sync() */
++		mtksmmu0 = &iommu_mm;
+ 		ovl0 = &ovl0;
+ 		ovl-2l1 = &ovl_2l1;
+ 		rdma0 = &rdma0;
+-- 
+2.98.0
+

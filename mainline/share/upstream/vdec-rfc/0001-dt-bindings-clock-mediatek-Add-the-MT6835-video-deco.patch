@@ -1,0 +1,56 @@
+From a9902daacd222faa7d52bf16692c3f65e8a3e7c2 Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 18:29:05 -0500
+Subject: [RFC PATCH 01/11] dt-bindings: clock: mediatek: Add the MT6835 video
+ decoder clocks
+
+Add the compatible and the clock IDs of vdecsys, the clock gates of the
+video decoder.
+
+Written with Claude (Anthropic), which also wrote this changelog, and
+reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+---
+ .../devicetree/bindings/clock/mediatek,mt6835-clock.yaml    | 4 +++-
+ include/dt-bindings/clock/mediatek,mt6835-clock.h           | 6 ++++++
+ 2 files changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/Documentation/devicetree/bindings/clock/mediatek,mt6835-clock.yaml b/Documentation/devicetree/bindings/clock/mediatek,mt6835-clock.yaml
+index 79d5500..c3b5966 100644
+--- a/Documentation/devicetree/bindings/clock/mediatek,mt6835-clock.yaml
++++ b/Documentation/devicetree/bindings/clock/mediatek,mt6835-clock.yaml
+@@ -25,7 +25,8 @@ description: |
+   domain is on. mdpsys provides the clock gates of the multimedia data path;
+   its registers are only reachable while the DISP power domain is on, but that
+   domain's bus protection needs the mdpsys SMI gate, so the block has no
+-  power domain of its own.
++  power domain of its own. vdecsys provides the clock gates of the video
++  decoder and is in the same situation with the VDE0 power domain.
+ 
+   The clock IDs are defined in
+   <dt-bindings/clock/mediatek,mt6835-clock.h>.
+@@ -40,6 +41,7 @@ properties:
+       - mediatek,mt6835-mdpsys
+       - mediatek,mt6835-mfgcfg
+       - mediatek,mt6835-mminfra-config
++      - mediatek,mt6835-vdecsys
+ 
+   reg:
+     maxItems: 1
+diff --git a/include/dt-bindings/clock/mediatek,mt6835-clock.h b/include/dt-bindings/clock/mediatek,mt6835-clock.h
+index 5fb26c0..b233901 100644
+--- a/include/dt-bindings/clock/mediatek,mt6835-clock.h
++++ b/include/dt-bindings/clock/mediatek,mt6835-clock.h
+@@ -374,4 +374,10 @@
+ #define CLK_MDP_FIMG_IMG_DL_ASYNC0	18
+ #define CLK_MDP_FIMG_IMG_DL_ASYNC1	19
+ 
++/* VDECSYS */
++#define CLK_VDEC_LARB			0
++#define CLK_VDEC_CORE			1
++#define CLK_VDEC_ACTIVE			2
++#define CLK_VDEC_ENG			3
++
+ #endif /* _DT_BINDINGS_CLOCK_MEDIATEK_MT6835_H */
+-- 
+2.98.0
+

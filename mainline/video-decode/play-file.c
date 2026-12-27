@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Decodes one H.264 or HEVC file (Annex B, with access unit delimiters: x264/x265 "aud=1") on /dev/videoN and writes plain NV12 frames, cropped, in
- * the order they come. Prints that order and the speed. play-file DEVICE h264|hevc WIDTH HEIGHT IN OUT|-
+ * Decodes one H.264 or HEVC file (Annex B, with access unit delimiters: x264/x265 "aud=1") or a VP9 one (IVF) on /dev/videoN and writes plain NV12 frames, cropped, in
+ * the order they come. Prints that order and the speed. play-file DEVICE h264|hevc|vp9 WIDTH HEIGHT IN OUT|-
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -71,14 +71,14 @@ static void cap_start(void)
 int main(int ac, char **av)
 {
 	if (ac != 7) return 2;
-	int hevc = !strcmp(av[2], "hevc"), t = OUT, last = 0, frames = 0, bad = 0, stop = 0, change = 0, fr[32], nf = 0; long id = 0; char order[8000] = ""; double t0, end;
+	int hevc = !strcmp(av[2], "hevc"), vp9 = !strcmp(av[2], "vp9"), t = OUT, last = 0, frames = 0, bad = 0, stop = 0, change = 0, fr[32], nf = 0; long id = 0; char order[8000] = ""; double t0, end;
 	struct v4l2_format f = { .type = OUT }; struct v4l2_event_subscription s = { .type = V4L2_EVENT_SOURCE_CHANGE };
 	FILE *in = fopen(av[5], "rb"), *out = strcmp(av[6], "-") ? fopen(av[6], "wb") : NULL; unsigned char *d; size_t n, pos = 0;
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	if (!in) die(av[5]);
 	fseek(in, 0, SEEK_END); n = ftell(in); rewind(in); d = malloc(n + 8); if (fread(d, 1, n, in) != n) die("read"); memset(d + n, 0, 8);
 	fd = open(av[1], O_RDWR | O_NONBLOCK); if (fd < 0) die(av[1]);
-	f.fmt.pix_mp.pixelformat = hevc ? V4L2_PIX_FMT_HEVC : V4L2_PIX_FMT_H264; f.fmt.pix_mp.width = atoi(av[3]); f.fmt.pix_mp.height = atoi(av[4]); f.fmt.pix_mp.num_planes = 1;
+	f.fmt.pix_mp.pixelformat = vp9 ? V4L2_PIX_FMT_VP9 : hevc ? V4L2_PIX_FMT_HEVC : V4L2_PIX_FMT_H264; f.fmt.pix_mp.width = atoi(av[3]); f.fmt.pix_mp.height = atoi(av[4]); f.fmt.pix_mp.num_planes = 1;
 	if (ioctl(fd, VIDIOC_S_FMT, &f)) die("S_FMT");
 	if (ioctl(fd, VIDIOC_SUBSCRIBE_EVENT, &s)) die("SUBSCRIBE_EVENT");
 	planes = 1; no = buffers(OUT, 6); for (; nf < no; nf++) fr[nf] = nf;
@@ -87,7 +87,8 @@ int main(int ac, char **av)
 	while (!last && now() < end) {
 		while (nf && pos < n) {		/* one access unit: from one delimiter to the next */
 			size_t e = pos + 4; int i = fr[--nf];
-			for (; e < n; e++) if (!d[e] && !d[e + 1] && !d[e + 2] && d[e + 3] == 1 && (hevc ? (d[e + 4] >> 1 & 63) == 35 : (d[e + 4] & 31) == 9)) break;
+			if (vp9) { pos += pos ? 0 : 32; if (n - pos < 12) die("short file"); e = pos + 12 + (d[pos] | d[pos + 1] << 8 | d[pos + 2] << 16); pos += 12; if (e > n) die("short file"); }
+			else for (; e < n; e++) if (!d[e] && !d[e + 1] && !d[e + 2] && d[e + 3] == 1 && (hevc ? (d[e + 4] >> 1 & 63) == 35 : (d[e + 4] & 31) == 9)) break;
 			if (e - pos > ob[i].len[0]) die("access unit too big");
 			memcpy(ob[i].p[0], d + pos, e - pos); queue(OUT, i, e - pos, id++); pos = e;
 		}

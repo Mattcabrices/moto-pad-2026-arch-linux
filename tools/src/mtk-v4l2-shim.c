@@ -14,7 +14,8 @@
 // linear copy that is filled (untiled) from the hardware buffer when the client dequeues it.
 // Frames are handed out in timestamp order with the full timestamps restored. Everything else (events, drain, poll)
 // goes straight to the driver. Other devices are untouched.
-// On the mainline kernel the decoder is our own driver, pad-vdec (mainline/video-decode/vdec): of the list above only
+// On the mainline kernel the decoder is our own driver, pad-vdec (mainline/video-decode/vdec) or its successor
+// mtk-vcp-vdec, which behaves the same: of the list above only
 // 2 and the frame order in 4 apply there. Its MMAP bitstream queue is left alone, and frames stay in its own MMAP
 // buffers instead of dma-heap ones.
 // Build: gcc -O2 -shared -fPIC -o libmtk-v4l2-shim.so mtk-v4l2-shim.c -ldl -lpthread
@@ -64,7 +65,7 @@ static pthread_mutex_t lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
 static int dbg = -1;
 static dev_t dec_rdev;
 static int dec_rdev_known;
-static int pad;   /* the decoder is pad-vdec (mainline), not mtk-vcodec-dec */
+static int pad;   /* the decoder is pad-vdec or mtk-vcp-vdec (mainline), not mtk-vcodec-dec */
 
 /* q = 0: OUTPUT (bitstream), q = 1: CAPTURE (frames). */
 /* client: the client's view of the buffer (MMAP queues: a mapping we fill; DMABUF CAPTURE queues: its own dma-buf,
@@ -117,7 +118,7 @@ static void find_decoder(void)
 		if (!f) continue;
 		if (!fgets(name, sizeof name, f)) name[0] = 0;
 		fclose(f);
-		int is_pad = !strncmp(name, "pad-vdec", 8);
+		int is_pad = !strncmp(name, "pad-vdec", 8) || !strncmp(name, "mtk-vcp-vdec", 12);
 		if (!is_pad && strncmp(name, "mtk-vcodec-dec", 14)) continue;
 		pad = is_pad;
 		snprintf(p, sizeof p, "/sys/class/video4linux/%s/dev", e->d_name);

@@ -1,0 +1,61 @@
+Subject: [RFC PATCH 00/11] media: mediatek: Hardware video decoder for MT6835
+
+DRAFT, not sent to the mailing lists. No Signed-off-by yet.
+
+The video decoder of the MT6835 (Moto Pad 2026 / Lenovo "sycamore") is
+programmed by firmware on a co-processor, the VCP. This series adds:
+
+- the co-processor as a remoteproc, with the existing VCP mailbox driver
+- a stateful V4L2 decoder that uses it
+- what they need from the clock, IOMMU and SMI drivers, bindings, devicetree
+
+It follows the review of the MT6983 VCP series [1]: no private bus or
+driver registration, nothing in drivers/soc, SoC and media parts separate,
+bindings with examples that pass dt_binding_check.
+
+Needs, in this order:
+- the MT6835 port, github.com/jimmielin/linux 96ac02f92f0c
+- [RFC v2] iommu/mediatek: hypervisor page table patches for MT6835 (3)
+- iommu/mediatek: Hold a reference to the cached groups. A fix for
+  mainline: without it, loading the decoder a second time, or probing it
+  again after a deferral, uses freed memory
+- mailbox: mtk-vcp-mailbox fixes by Venkat Yadlapati (4) [2]
+- [PATCH 1/7] media: v4l2: Add the MediaTek MT21S tiled NV12 format [1]
+
+Tested on the tablet, 7.4 with this series, 2026-12-26:
+- H.264 (640x480, 1920x1080, with and without B frames), HEVC and VP9
+  (1920x1080): every frame is the same as from FFmpeg's software decoder
+- four streams at once, players killed in the middle, the driver unloaded
+  and loaded five times
+- system sleep (s2idle) five times, 6 to 20 seconds: playback is exact
+  afterwards. While a video is open, sleep is refused and playback goes on
+- v4l2-compliance 1.32.0: 48 tests, 48 succeeded, without streaming tests
+- a 3840x2160 stream ends with an error, as the firmware's limit is
+  2560x1440
+
+Tested in QEMU, with KASAN, lockdep and DMA API debugging, on modelled
+registers and a pretend firmware: seeking, size changes, firmware that
+hangs, does not start, does not stop or sends garbage. Also with the real
+IOMMU and SMI drivers, on a model that loses its registers with the power
+domain.
+
+Not tested, not known:
+- MPEG-4 and H.263, which the firmware offers too, seeking and size changes
+  on hardware, long sleep, and anything that runs for hours
+- whether saving and restoring the secure IOMMU banks (patch 6) is needed:
+  the firmware accepts the calls, but the VCP's power domain, which stays
+  on, keeps the IOMMU's domain on as well, so nothing was lost in sleep
+- what keeping these domains on costs in system sleep
+
+Questions:
+- The MT6983 driver [1] talks to a similar firmware with another message
+  layout. Should there be one driver for both?
+- With frames given ahead, the firmware and the driver both write the
+  count of the ring of finished bitstream buffers. The downstream driver
+  does the same. Is there a rule for who may write when?
+- V4L2_DEC_CMD_STOP also drains while the capture queue does not stream
+  yet. The documentation says it should do nothing then, but FFmpeg can
+  send it that early for a very short file. Which one is right?
+
+[1] linux-media, "MT6983 VCP", patchwork series 1241797
+[2] patchwork series 1241711

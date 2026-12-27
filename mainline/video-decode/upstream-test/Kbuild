@@ -1,0 +1,13 @@
+obj-m := fake_vcp.o mtk-vcp-mailbox.o mtk_vcp.o mtk-vcp-vdec.o
+mtk-vcp-vdec-y := mtk_vcp_vdec_drv.o mtk_vcp_vdec_fw.o
+io := -include $(src)/fake_io.h
+ifdef REAL
+ccflags-y := -DREAL_IOMMU
+obj-m += mtk-smi.o mtk_iommu.o
+CFLAGS_mtk-smi.o := $(io)
+CFLAGS_mtk_iommu.o := $(io)
+endif
+CFLAGS_mtk-vcp-mailbox.o := $(io)
+CFLAGS_mtk_vcp.o := $(io)
+CFLAGS_mtk_vcp_vdec_drv.o := $(io)
+CFLAGS_mtk_vcp_vdec_fw.o := $(io)

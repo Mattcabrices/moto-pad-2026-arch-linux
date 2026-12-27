@@ -1,0 +1,213 @@
+From b895d4e842ad32511b38914d606c40a3ef9ca453 Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 16:17:17 -0500
+Subject: [RFC PATCH v2 2/3] iommu/mediatek: keep the hypervisor's copy of the
+ MT6835 table current
+
+On MT6835, MediaTek's GenieZone hypervisor owns bank 1 of the multimedia
+IOMMU, which translates for the video co-processor. If the devicetree has
+an alias "mtksmmu0", the hypervisor also traps the page table register of
+bank 0, copies the entries of that table and uses the copy for both banks.
+It only updates the copy when asked.
+
+Ask for an update after every map and unmap, and let the map fail if the
+update fails. Leave out the range in which the hypervisor maps the
+co-processor's firmware, because an update would remove that mapping.
+Without the alias the hypervisor reports the feature as off, and nothing
+changes.
+
+The hypervisor interface is not documented. It was worked out from
+the behaviour of one tablet and MediaTek's published kernel sources.
+
+Written with Claude (Anthropic), which also wrote this changelog, and
+reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+---
+ drivers/iommu/mtk_iommu.c | 106 +++++++++++++++++++++++++++++++++++---
+ 1 file changed, 100 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
+index c5da3be..775e30d 100644
+--- a/drivers/iommu/mtk_iommu.c
++++ b/drivers/iommu/mtk_iommu.c
+@@ -149,6 +149,7 @@
+ #define INT_ID_PORT_WIDTH_6		BIT(19)
+ #define CFG_IFA_MASTER_IN_ATF		BIT(20)
+ #define DL_WITH_MULTI_LARB		BIT(21)
++#define HYP_SHARED_PGTABLE		BIT(22)
+ 
+ #define MTK_IOMMU_HAS_FLAG_MASK(pdata, _x, mask)	\
+ 				((((pdata)->flags) & (mask)) == (_x))
+@@ -280,6 +281,9 @@ struct mtk_iommu_data {
+ 	struct list_head		hw_list_head;
+ 	struct list_head		list;
+ 	struct mtk_smi_larb_iommu	larb_imu[MTK_LARB_NR_MAX];
++
++	spinlock_t			hyp_lock; /* one hypervisor table update at a time */
++	bool				hyp_shared; /* the hypervisor copies our pgtable */
+ };
+ 
+ struct mtk_iommu_domain {
+@@ -468,6 +472,90 @@ static void mtk_iommu_tlb_flush_range_sync(unsigned long iova, size_t size,
+ 	}
+ }
+ 
++#define MT6835_FW_IOVA_BASE		0x106000000ULL
++#define MT6835_FW_IOVA_SIZE		SZ_32M
++
++/*
++ * MediaTek's hypervisor (GenieZone) owns bank 1, which translates for the video
++ * co-processor. If the devicetree has an alias "mtksmmu0", it also traps bank 0:
++ * it takes our table's address from the first write to REG_MMU_PT_BASE_ADDR and
++ * gives the hardware its own copy instead. That copy is only updated when asked,
++ * so this is needed after every change. Without the alias the calls do nothing.
++ *
++ * The hypervisor stops the machine if a different table address is written later.
++ * There is only one table here and it is never freed.
++ */
++#define HYP_PMM_HYPMMU_TYPE2_EN		0xbb00ffa4
++#define HYP_PMM_REG_SHARE_REGION	0xbb00ffa5
++#define HYP_PMM_HYPMMU_TYPE2_INV	0xbb00ffa7
++
++/*
++ * The hypervisor maps the video co-processor's firmware here by itself, and an
++ * update of this range would remove that. Reserved in mt6835_multi_dom.
++ */
++#define HYP_FW_IOVA_START		MT6835_FW_IOVA_BASE
++#define HYP_FW_IOVA_END			(MT6835_FW_IOVA_BASE + MT6835_FW_IOVA_SIZE)
++
++static unsigned long mtk_iommu_hyp_call(u32 fn, u32 a, u32 b, u32 c)
++{
++	struct arm_smccc_res res;
++
++	arm_smccc_smc(fn, a, b, c, 0, 0, 0, 0, &res);
++	return res.a0;
++}
++
++/* [start, end) */
++static int mtk_iommu_hyp_sync(struct mtk_iommu_data *data, u64 start, u64 end)
++{
++	unsigned long flags, ret;
++	int err;
++
++	if (!data->hyp_shared || start >= end)
++		return 0;
++
++	if (start < HYP_FW_IOVA_END && end > HYP_FW_IOVA_START) {
++		err = mtk_iommu_hyp_sync(data, start, HYP_FW_IOVA_START);
++		return mtk_iommu_hyp_sync(data, HYP_FW_IOVA_END, end) ?: err;
++	}
++
++	/* An update that overlaps another one could put back an old entry. */
++	spin_lock_irqsave(&data->hyp_lock, flags);
++	ret = mtk_iommu_hyp_call(HYP_PMM_HYPMMU_TYPE2_INV, MTK_IOMMU_TLB_ADDR(start),
++				 MTK_IOMMU_TLB_ADDR(end - 1), 0);
++	spin_unlock_irqrestore(&data->hyp_lock, flags);
++	if (ret) {
++		dev_err_ratelimited(data->dev, "hypervisor pgtable update failed: %ld\n",
++				    (long)ret);
++		return -EIO;
++	}
++	return 0;
++}
++
++static int mtk_iommu_hyp_sync_all(struct mtk_iommu_data *data)
++{
++	return mtk_iommu_hyp_sync(data, 0, BIT_ULL(34));
++}
++
++static void mtk_iommu_hyp_init(struct mtk_iommu_data *data)
++{
++	/* What the co-processor may see of our table: its firmware's own windows. */
++	static const struct { u64 base; u32 size; } win[] = {
++		{ 0x1a0000000ULL, SZ_512M }, { 0x1c0000000ULL, SZ_512M },
++		{ 0x1e0000000ULL, SZ_256M }, { 0x1f0000000ULL, SZ_256M },
++	};
++	int i;
++
++	if (!MTK_IOMMU_HAS_FLAG(data->plat_data, HYP_SHARED_PGTABLE) ||
++	    mtk_iommu_hyp_call(HYP_PMM_HYPMMU_TYPE2_EN, 0, 0, 0) != 1)
++		return;
++
++	for (i = 0; i < ARRAY_SIZE(win); i++)
++		if (mtk_iommu_hyp_call(HYP_PMM_REG_SHARE_REGION, win[i].base >> 12,
++				       win[i].size >> 12, 0))
++			dev_warn(data->dev, "hypervisor refused window %#llx\n", win[i].base);
++	data->hyp_shared = true;
++}
++
+ static irqreturn_t mtk_iommu_isr(int irq, void *dev_id)
+ {
+ 	struct mtk_iommu_bank_data *bank = dev_id;
+@@ -766,7 +854,9 @@ static int mtk_iommu_attach_device(struct iommu_domain *domain,
+ 			goto err_unlock;
+ 		}
+ 		bank->m4u_dom = dom;
++		mtk_iommu_hyp_init(data);
+ 		writel(dom->cfg.arm_v7s_cfg.ttbr, bank->base + REG_MMU_PT_BASE_ADDR);
++		mtk_iommu_hyp_sync_all(data);
+ 
+ 		pm_runtime_put(m4udev);
+ 	}
+@@ -837,8 +927,10 @@ static void mtk_iommu_flush_iotlb_all(struct iommu_domain *domain)
+ {
+ 	struct mtk_iommu_domain *dom = to_mtk_domain(domain);
+ 
+-	if (dom->bank)
++	if (dom->bank) {
++		mtk_iommu_hyp_sync_all(dom->bank->parent_data);
+ 		mtk_iommu_tlb_flush_all(dom->bank->parent_data);
++	}
+ }
+ 
+ static void mtk_iommu_iotlb_sync(struct iommu_domain *domain,
+@@ -847,6 +939,7 @@ static void mtk_iommu_iotlb_sync(struct iommu_domain *domain,
+ 	struct mtk_iommu_domain *dom = to_mtk_domain(domain);
+ 	size_t length = gather->end - gather->start + 1;
+ 
++	mtk_iommu_hyp_sync(dom->bank->parent_data, gather->start, (u64)gather->end + 1);
+ 	mtk_iommu_tlb_flush_range_sync(gather->start, length, dom->bank);
+ }
+ 
+@@ -855,8 +948,11 @@ static int mtk_iommu_sync_map(struct iommu_domain *domain, unsigned long iova,
+ {
+ 	struct mtk_iommu_domain *dom = to_mtk_domain(domain);
+ 
++	int ret;
++
++	ret = mtk_iommu_hyp_sync(dom->bank->parent_data, iova, (u64)iova + size);
+ 	mtk_iommu_tlb_flush_range_sync(iova, size, dom->bank);
+-	return 0;
++	return ret;
+ }
+ 
+ static phys_addr_t mtk_iommu_iova_to_phys(struct iommu_domain *domain,
+@@ -1417,6 +1513,7 @@ static int mtk_iommu_probe(struct platform_device *pdev)
+ 
+ 	platform_set_drvdata(pdev, data);
+ 	mutex_init(&data->mutex);
++	spin_lock_init(&data->hyp_lock);
+ 
+ 	if (MTK_IOMMU_HAS_FLAG(data->plat_data, SHARE_PGTABLE)) {
+ 		list_add_tail(&data->list, data->plat_data->hw_list);
+@@ -1618,10 +1715,6 @@ static const unsigned int mt8192_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK
+  * The display (larb0/1) and MDP (larb2) only issue 32-bit addresses, so
+  * they stay in the first 4 GiB.
+  */
+-/* The hypervisor maps the video co-processor's firmware here by itself. */
+-#define MT6835_FW_IOVA_BASE	0x106000000ULL
+-#define MT6835_FW_IOVA_SIZE	SZ_32M
+-
+ static const struct mtk_iommu_iova_region mt6835_multi_dom[] = {
+ 	{ .iova_base = 0x0,		.size = MTK_IOMMU_IOVA_SZ_4G},	/* 0 ~ 4G,  */
+ 	#if IS_ENABLED(CONFIG_ARCH_DMA_ADDR_T_64BIT)
+@@ -1643,6 +1736,7 @@ static const u32 mt6835_larb_region_msk[MT8192_MULTI_REGION_NR_MAX][MTK_LARB_NR_
+ static const struct mtk_iommu_plat_data mt6835_data_mm = {
+ 	.m4u_plat	= M4U_MT6835,
+ 	.flags		= HAS_SUB_COMM_3BITS | OUT_ORDER_WR_EN | IOVA_34_EN |
++			  HYP_SHARED_PGTABLE |
+ 			  MTK_IOMMU_TYPE_MM,
+ 	.inv_sel_reg	= REG_MMU_INV_SEL_GEN2,
+ 	.banks_num	= 1,
+-- 
+2.98.0
+

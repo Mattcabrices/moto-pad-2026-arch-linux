@@ -1,0 +1,133 @@
+From e8b428aab75d1d82c3e37d39195ad1dad69dd725 Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 18:29:08 -0500
+Subject: [RFC PATCH 08/11] dt-bindings: media: mediatek: Add the MT6835 video
+ decoder
+
+Add a binding for the video decoder of the MT6835, which is programmed by
+firmware on the VCP.
+
+The firmware reaches the bitstream and its own working memory through two
+IOMMU ports of the VCP, each with its own address range. They are not
+ports of the decoder and need a different range than the frames, so each
+has a child node, like "video-firmware" in the Venus bindings.
+
+Written with Claude (Anthropic), which also wrote this changelog, and
+reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+---
+ .../media/mediatek,mt6835-vcodec-dec.yaml     | 103 ++++++++++++++++++
+ 1 file changed, 103 insertions(+)
+ create mode 100644 Documentation/devicetree/bindings/media/mediatek,mt6835-vcodec-dec.yaml
+
+diff --git a/Documentation/devicetree/bindings/media/mediatek,mt6835-vcodec-dec.yaml b/Documentation/devicetree/bindings/media/mediatek,mt6835-vcodec-dec.yaml
+new file mode 100644
+index 0000000..7c90df1
+--- /dev/null
++++ b/Documentation/devicetree/bindings/media/mediatek,mt6835-vcodec-dec.yaml
+@@ -0,0 +1,103 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/media/mediatek,mt6835-vcodec-dec.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: MediaTek MT6835 Video Decoder
++
++maintainers:
++  - Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
++
++description:
++  Video decoder hardware that is programmed by the firmware of the Video
++  Companion Processor (VCP). The firmware also handles its interrupt.
++
++properties:
++  compatible:
++    const: mediatek,mt6835-vcodec-dec
++
++  reg:
++    maxItems: 1
++
++  interrupts:
++    maxItems: 1
++
++  clocks:
++    maxItems: 1
++
++  assigned-clocks:
++    maxItems: 1
++
++  assigned-clock-parents:
++    maxItems: 1
++
++  power-domains:
++    maxItems: 1
++
++  iommus:
++    minItems: 1
++    maxItems: 9
++    description: The ports of the decoder hardware.
++
++  mediatek,vcp:
++    $ref: /schemas/types.yaml#/definitions/phandle
++    description: The VCP that runs the firmware.
++
++patternProperties:
++  "^(bitstream|work-memory)$":
++    type: object
++    description:
++      The firmware reaches the bitstream, and the memory it works in, through
++      IOMMU ports of their own, each with a fixed range of addresses.
++
++    properties:
++      iommus:
++        maxItems: 1
++
++    required:
++      - iommus
++
++    additionalProperties: false
++
++required:
++  - compatible
++  - reg
++  - interrupts
++  - clocks
++  - power-domains
++  - iommus
++  - mediatek,vcp
++  - bitstream
++  - work-memory
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/clock/mediatek,mt6835-clock.h>
++    #include <dt-bindings/interrupt-controller/arm-gic.h>
++    #include <dt-bindings/interrupt-controller/irq.h>
++    #include <dt-bindings/memory/mediatek,mt6835-memory-port.h>
++    #include <dt-bindings/power/mediatek,mt6835-power.h>
++
++    video-codec@16000000 {
++        compatible = "mediatek,mt6835-vcodec-dec";
++        reg = <0x16000000 0x2e000>;
++        interrupts = <GIC_SPI 488 IRQ_TYPE_LEVEL_HIGH 0>;
++        clocks = <&vdecsys CLK_VDEC_CORE>;
++        assigned-clocks = <&topckgen CLK_TOP_VDEC_SEL>;
++        assigned-clock-parents = <&topckgen CLK_TOP_MAINPLL_D5_D2>;
++        power-domains = <&spm MT6835_POWER_DOMAIN_VDE0>;
++        iommus = <&iommu_mm M4U_L4_P0_HW_VDEC_MC_EXT>,
++                 <&iommu_mm M4U_L4_P7_HW_VDEC_VLD_EXT>;
++        mediatek,vcp = <&vcp>;
++
++        bitstream {
++            iommus = <&iommu_mm M4U_L22_P0_VCP_BITSTREAM>;
++        };
++
++        work-memory {
++            iommus = <&iommu_mm M4U_L22_P3_VCP_WORK>;
++        };
++    };
+-- 
+2.98.0
+

@@ -1,0 +1,41 @@
+/ {
+	padpd: power-controller { compatible = "fake,power"; #power-domain-cells = <1>; phandle = <0xf001>; };
+	padck: clock-controller { compatible = "fake,clocks"; #clock-cells = <1>; phandle = <0xf002>; };
+	vcpbus {
+		compatible = "simple-bus"; #address-cells = <2>; #size-cells = <2>; ranges; dma-coherent;
+		interrupt-parent = <GIC>;
+		dma-ranges = <0x1 0x80000000 0 0x40000000 0 0x80000000>;
+		vcp: remoteproc@1ea00000 {
+			compatible = "mediatek,mt6835-vcp"; phandle = <0xf003>;
+			reg = <0 0x1ea00000 0 0x20000>, <0 0x1ec24000 0 0x1000>, <0 0x1ec30000 0 0x1000>;
+			reg-names = "sram", "cfg", "core";
+			clocks = <0xf002 2>; assigned-clocks = <0xf002 2>; assigned-clock-parents = <0xf002 1>;
+			power-domains = <0xf001 1>;
+			mboxes = <0xf010>, <0xf011>, <0xf012>, <0xf013>, <0xf014>;
+		};
+		mailbox@1ecfb000 { compatible = "mediatek,mt6835-vcp-mbox", "mediatek,mt8196-vcp-mbox"; reg = <0 0x1ecfb000 0 0x1000>;
+			interrupts = <0 202 4>; #mbox-cells = <0>; phandle = <0xf010>; };
+		mailbox@1ecfc000 { compatible = "mediatek,mt6835-vcp-mbox", "mediatek,mt8196-vcp-mbox"; reg = <0 0x1ecfc000 0 0x1000>;
+			interrupts = <0 203 4>; #mbox-cells = <0>; phandle = <0xf011>; };
+		mailbox@1ecfd000 { compatible = "mediatek,mt6835-vcp-mbox", "mediatek,mt8196-vcp-mbox"; reg = <0 0x1ecfd000 0 0x1000>;
+			interrupts = <0 204 4>; #mbox-cells = <0>; phandle = <0xf012>; };
+		mailbox@1ecfe000 { compatible = "mediatek,mt6835-vcp-mbox", "mediatek,mt8196-vcp-mbox"; reg = <0 0x1ecfe000 0 0x1000>;
+			interrupts = <0 205 4>; #mbox-cells = <0>; phandle = <0xf013>; };
+		mailbox@1ecff000 { compatible = "mediatek,mt6835-vcp-mbox", "mediatek,mt8196-vcp-mbox"; reg = <0 0x1ecff000 0 0x1000>;
+			interrupts = <0 206 4>; #mbox-cells = <0>; phandle = <0xf014>; };
+	};
+	decbus {
+		compatible = "simple-bus"; #address-cells = <2>; #size-cells = <2>; ranges; dma-coherent;
+		interrupt-parent = <GIC>;
+		dma-ranges = <0x1 0x00000000 0 0x40000000 0 0x80000000>;
+		video-codec@16000000 {
+			compatible = "mediatek,mt6835-vcodec-dec"; #address-cells = <2>; #size-cells = <2>;
+			reg = <0 0x16000000 0 0x2e000>; interrupts = <0 188 4>;
+			clocks = <0xf002 4>; assigned-clocks = <0xf002 3>; assigned-clock-parents = <0xf002 1>;
+			power-domains = <0xf001 0>; mediatek,vcp = <0xf003>;
+			dma-ranges = <0x2 0x80000000 0x1 0x00000000 0 0x80000000>;
+			bitstream { };
+			work-memory { };
+		};
+	};
+};

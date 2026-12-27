@@ -1,0 +1,55 @@
+From 2c01bec8fb3b061df46cc4993cda243c4737c227 Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 18:25:09 -0500
+Subject: [PATCH] iommu/mediatek: Hold a reference to the cached groups
+
+The driver remembers the group of each IOVA region in m4u_group[], but
+the only references to it are those of the devices. Once the last device
+of a group is removed, the group is freed, and the next device of that
+region gets the stale pointer:
+
+  BUG: KASAN: slab-use-after-free in iommu_group_ref_get+0x30/0x48
+   iommu_group_ref_get
+   mtk_iommu_device_group
+   __iommu_probe_device
+   iommu_bus_notifier
+
+This needs a master that comes and goes, such as a platform device which
+a driver creates for one of its ports, and unregisters when it is unbound
+or its probe is deferred.
+
+Take a reference for m4u_group[], and drop it when the IOMMU is removed.
+
+Fixes: 0df4fabe208d ("iommu/mediatek: Add mt8173 IOMMU driver")
+---
+ drivers/iommu/mtk_iommu.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
+index 775e30d..ede102f 100644
+--- a/drivers/iommu/mtk_iommu.c
++++ b/drivers/iommu/mtk_iommu.c
+@@ -1087,8 +1087,9 @@ static struct iommu_group *mtk_iommu_device_group(struct device *dev)
+ 	group = data->m4u_group[groupid];
+ 	if (!group) {
+ 		group = iommu_group_alloc();
++		/* m4u_group keeps a reference of its own: the devices may go and come back */
+ 		if (!IS_ERR(group))
+-			data->m4u_group[groupid] = group;
++			data->m4u_group[groupid] = iommu_group_ref_get(group);
+ 	} else {
+ 		iommu_group_ref_get(group);
+ 	}
+@@ -1566,6 +1567,9 @@ static void mtk_iommu_remove(struct platform_device *pdev)
+ 	iommu_device_sysfs_remove(&data->iommu);
+ 	iommu_device_unregister(&data->iommu);
+ 
++	for (i = 0; i < MTK_IOMMU_GROUP_MAX; i++)
++		iommu_group_put(data->m4u_group[i]);
++
+ 	list_del(&data->list);
+ 
+ 	if (MTK_IOMMU_IS_TYPE(data->plat_data, MTK_IOMMU_TYPE_MM)) {
+-- 
+2.98.0
+

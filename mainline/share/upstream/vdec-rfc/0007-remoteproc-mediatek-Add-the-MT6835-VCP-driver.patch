@@ -1,0 +1,820 @@
+From f57cdf7beed96051e75242930eaa1b942365e2d0 Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 18:29:08 -0500
+Subject: [RFC PATCH 07/11] remoteproc: mediatek: Add the MT6835 VCP driver
+
+The Video Companion Processor (VCP) runs the firmware of the video codecs.
+The bootloader puts the firmware in place and leaves the core in reset. So
+the remoteproc starts as detached: attaching releases the reset and
+detaching stops the core.
+
+The driver passes messages between the firmware and its users through the
+existing VCP mailbox driver, and provides the shared memory.
+
+The power domain has to stay on, also while the system sleeps: the loader
+in the SRAM does not start again after it was off.
+
+Written with Claude (Anthropic), which also wrote this changelog, and
+reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+---
+ drivers/remoteproc/Kconfig         |  13 +
+ drivers/remoteproc/Makefile        |   1 +
+ drivers/remoteproc/mtk_vcp.c       | 696 +++++++++++++++++++++++++++++
+ include/linux/remoteproc/mtk_vcp.h |  46 ++
+ 4 files changed, 756 insertions(+)
+ create mode 100644 drivers/remoteproc/mtk_vcp.c
+ create mode 100644 include/linux/remoteproc/mtk_vcp.h
+
+diff --git a/drivers/remoteproc/Kconfig b/drivers/remoteproc/Kconfig
+index 70dec8c..12aca62 100644
+--- a/drivers/remoteproc/Kconfig
++++ b/drivers/remoteproc/Kconfig
+@@ -75,6 +75,19 @@ config MTK_SCP
+ 
+ 	  It's safe to say N here.
+ 
++config MTK_VCP
++	tristate "MediaTek VCP support"
++	depends on ARCH_MEDIATEK || COMPILE_TEST
++	depends on HAVE_ARM_SMCCC
++	depends on MTK_VCP_MBOX
++	depends on PM
++	select PM_GENERIC_DOMAINS
++	help
++	  Say y or m here to support the Video Companion Processor (VCP) of
++	  MediaTek SoCs, which runs the firmware of the video codecs.
++
++	  It's safe to say N here.
++
+ config OMAP_REMOTEPROC
+ 	tristate "OMAP remoteproc support"
+ 	depends on ARCH_OMAP4 || SOC_OMAP5 || SOC_DRA7XX
+diff --git a/drivers/remoteproc/Makefile b/drivers/remoteproc/Makefile
+index 689686d..b8ccc51 100644
+--- a/drivers/remoteproc/Makefile
++++ b/drivers/remoteproc/Makefile
+@@ -16,6 +16,7 @@ obj-$(CONFIG_IMX_REMOTEPROC)		+= imx_rproc.o
+ obj-$(CONFIG_IMX_DSP_REMOTEPROC)	+= imx_dsp_rproc.o
+ obj-$(CONFIG_INGENIC_VPU_RPROC)		+= ingenic_rproc.o
+ obj-$(CONFIG_MTK_SCP)			+= mtk_scp.o mtk_scp_ipi.o
++obj-$(CONFIG_MTK_VCP)			+= mtk_vcp.o
+ obj-$(CONFIG_OMAP_REMOTEPROC)		+= omap_remoteproc.o
+ obj-$(CONFIG_WKUP_M3_RPROC)		+= wkup_m3_rproc.o
+ obj-$(CONFIG_DA8XX_REMOTEPROC)		+= da8xx_remoteproc.o
+diff --git a/drivers/remoteproc/mtk_vcp.c b/drivers/remoteproc/mtk_vcp.c
+new file mode 100644
+index 0000000..1041fab
+--- /dev/null
++++ b/drivers/remoteproc/mtk_vcp.c
+@@ -0,0 +1,696 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * MediaTek Video Companion Processor (VCP)
++ *
++ * The VCP is a RISC-V core that runs the firmware of the video codecs. The bootloader puts the
++ * firmware in place and leaves the core in reset, so there is nothing to load: the remoteproc
++ * starts as "detached", attaching releases the reset and detaching stops the core again.
++ *
++ * The order of the steps comes from MediaTek's downstream vcp_helper.c.
++ */
++
++#include <linux/arm-smccc.h>
++#include <linux/bits.h>
++#include <linux/cleanup.h>
++#include <linux/clk.h>
++#include <linux/completion.h>
++#include <linux/delay.h>
++#include <linux/dma-mapping.h>
++#include <linux/io.h>
++#include <linux/iopoll.h>
++#include <linux/mailbox_client.h>
++#include <linux/mailbox/mtk-vcp-mailbox.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/of.h>
++#include <linux/of_platform.h>
++#include <linux/platform_device.h>
++#include <linux/pm_domain.h>
++#include <linux/pm_runtime.h>
++#include <linux/remoteproc.h>
++#include <linux/remoteproc/mtk_vcp.h>
++#include <linux/sizes.h>
++#include <linux/soc/mediatek/mtk_sip_svc.h>
++
++/* Core registers */
++#define VCP_RSTN			0x00
++#define VCP_RSTN_CORE			BIT(0)
++#define VCP_GPR1			0x44	/* shared memory: address */
++#define VCP_GPR2			0x48	/* shared memory: size */
++#define VCP_GPR5			0x54
++#define VCP_GPR5_READY_TO_STOP		0x34
++#define VCP_STATUS			0x70
++#define VCP_STATUS_HALTED		GENMASK(1, 0)	/* clock gated, thread halted */
++#define VCP_PC				0x80
++
++/* Configuration registers */
++#define VCP_GIPC_SET			0x98
++#define VCP_GIPC_CLR			0x9c
++#define VCP_GIPC_HALT			BIT(17)
++
++/* SRAM: the bootloader writes the address of the firmware image here */
++#define VCP_SRAM_IMAGE			0x48
++
++#define MTK_SIP_VCP_CONTROL		MTK_SIP_SMC_CMD(0x52c)
++#define VCP_CONTROL_RESET_SET		2
++#define VCP_CONTROL_RESET_RELEASE	3
++#define MTK_SIP_VCP_REG_ACCESS		MTK_SIP_SMC_CMD(0x52e)
++
++#define VCP_BOOT_TIMEOUT_MS		5000
++#define VCP_MBOX_NUM			5
++#define VCP_IPI_MAX_WORDS		18
++
++struct mtk_vcp_ipi_desc {
++	u8 id;
++	u8 mbox;
++	u8 index;	/* interrupt bit; each stands for 64 bits of the mailbox */
++	u8 words;
++};
++
++struct mtk_vcp_mem_desc {
++	u32 offset;
++	u32 size;
++};
++
++struct mtk_vcp_data {
++	const struct mtk_vcp_ipi_desc *tx;
++	const struct mtk_vcp_ipi_desc *rx;
++	unsigned int num_tx;
++	unsigned int num_rx;
++	struct mtk_vcp_mem_desc mem[MTK_VCP_MEM_NUM];
++	size_t mem_size;
++	u32 ready_msg;	/* the firmware says how much SRAM it has */
++};
++
++struct mtk_vcp_mbox {
++	struct mtk_vcp *vcp;
++	struct mbox_client client;
++	struct mbox_chan *chan;
++	struct mutex lock;		/* one sender at a time */
++	struct completion idle;		/* the firmware has read the last message */
++	struct mtk_ipi_info info;
++	u32 buf[VCP_IPI_MAX_WORDS];
++};
++
++struct mtk_vcp_handler {
++	mtk_vcp_ipi_handler_t fn;
++	void *priv;
++};
++
++struct mtk_vcp {
++	struct device *dev;
++	struct rproc *rproc;
++	const struct mtk_vcp_data *data;
++	struct clk *clk;
++	void __iomem *core;
++	void __iomem *cfg;
++	void __iomem *sram;
++	void *mem;
++	dma_addr_t mem_dma;
++	struct mtk_vcp_mbox mbox[VCP_MBOX_NUM];
++	struct mutex handler_lock;	/* protects handler */
++	struct mtk_vcp_handler *handler;	/* one per data->rx */
++	struct completion ready;
++	u32 ready_msg;
++	struct mutex lock;		/* releasing and setting the reset */
++	bool released;
++	bool running;
++	u32 rstn;			/* as found, with the core in reset */
++};
++
++static void mtk_vcp_smc(unsigned long fn, unsigned long arg0, unsigned long arg1)
++{
++	struct arm_smccc_res res;
++
++	/* The effect is checked by the callers, not the result. */
++	arm_smccc_smc(fn, arg0, arg1, 0, 0, 0, 0, 0, &res);
++}
++
++/* The firmware wants bits 32 to 35 of an address in its lowest bits. */
++static u32 mtk_vcp_pack_addr(dma_addr_t addr)
++{
++	return lower_32_bits(addr) | (upper_32_bits(addr) & 0xf);
++}
++
++/* ---- messages ---- */
++
++static void mtk_vcp_rx_callback(struct mbox_client *client, void *msg)
++{
++	struct mtk_vcp_mbox *mbox = container_of(client, struct mtk_vcp_mbox, client);
++	struct mtk_vcp *vcp = mbox->vcp;
++	const struct mtk_ipi_info *info = msg;
++	unsigned int i;
++
++	if (!READ_ONCE(vcp->running))
++		return;		/* left over from before */
++
++	for (i = 0; i < vcp->data->num_rx; i++) {
++		const struct mtk_vcp_ipi_desc *desc = &vcp->data->rx[i];
++		const u32 *data = info->msg + desc->index * sizeof(u64);
++
++		if (desc->mbox != mbox - vcp->mbox || !(info->irq_status & BIT(desc->index)))
++			continue;
++
++		if (desc->id == MTK_VCP_IPI_READY_0 || desc->id == MTK_VCP_IPI_READY_1) {
++			vcp->ready_msg = *data;
++			complete(&vcp->ready);
++			continue;
++		}
++
++		guard(mutex)(&vcp->handler_lock);
++		if (vcp->handler[i].fn)
++			vcp->handler[i].fn(vcp->handler[i].priv, data, desc->words * sizeof(u32));
++	}
++}
++
++static void mtk_vcp_tx_done(struct mbox_client *client, void *msg, int ret)
++{
++	struct mtk_vcp_mbox *mbox = container_of(client, struct mtk_vcp_mbox, client);
++
++	complete(&mbox->idle);
++}
++
++static void mtk_vcp_free_mboxes(struct mtk_vcp *vcp)
++{
++	int i;
++
++	for (i = 0; i < VCP_MBOX_NUM; i++) {
++		if (vcp->mbox[i].chan)
++			mbox_free_channel(vcp->mbox[i].chan);
++		vcp->mbox[i].chan = NULL;
++	}
++}
++
++static int mtk_vcp_request_mboxes(struct mtk_vcp *vcp)
++{
++	int i, ret;
++
++	for (i = 0; i < VCP_MBOX_NUM; i++) {
++		struct mtk_vcp_mbox *mbox = &vcp->mbox[i];
++		struct mbox_chan *chan;
++
++		mbox->client.dev = vcp->dev;
++		mbox->client.rx_callback = mtk_vcp_rx_callback;
++		mbox->client.tx_done = mtk_vcp_tx_done;
++		init_completion(&mbox->idle);
++		complete(&mbox->idle);
++
++		chan = mbox_request_channel(&mbox->client, i);
++		if (IS_ERR(chan)) {
++			ret = PTR_ERR(chan);
++			dev_err(vcp->dev, "mailbox %d: %d\n", i, ret);
++			mtk_vcp_free_mboxes(vcp);
++			return ret;
++		}
++		mbox->chan = chan;
++	}
++	return 0;
++}
++
++/**
++ * mtk_vcp_ipi_register() - receive a kind of message from the firmware
++ * @vcp: the VCP
++ * @id: the message number
++ * @handler: called for every message
++ * @priv: passed to @handler
++ *
++ * Return: 0 or a negative error number.
++ */
++int mtk_vcp_ipi_register(struct mtk_vcp *vcp, enum mtk_vcp_ipi_id id,
++			 mtk_vcp_ipi_handler_t handler, void *priv)
++{
++	unsigned int i;
++
++	guard(mutex)(&vcp->handler_lock);
++	for (i = 0; i < vcp->data->num_rx; i++) {
++		if (vcp->data->rx[i].id != id)
++			continue;
++		if (vcp->handler[i].fn)
++			return -EBUSY;
++		vcp->handler[i].fn = handler;
++		vcp->handler[i].priv = priv;
++		return 0;
++	}
++	return -EINVAL;
++}
++EXPORT_SYMBOL_GPL(mtk_vcp_ipi_register);
++
++/**
++ * mtk_vcp_ipi_unregister() - stop receiving a kind of message
++ * @vcp: the VCP
++ * @id: the message number
++ *
++ * The handler does not run any more when this returns.
++ */
++void mtk_vcp_ipi_unregister(struct mtk_vcp *vcp, enum mtk_vcp_ipi_id id)
++{
++	unsigned int i;
++
++	guard(mutex)(&vcp->handler_lock);
++	for (i = 0; i < vcp->data->num_rx; i++)
++		if (vcp->data->rx[i].id == id)
++			vcp->handler[i].fn = NULL;
++}
++EXPORT_SYMBOL_GPL(mtk_vcp_ipi_unregister);
++
++/**
++ * mtk_vcp_ipi_send() - send a message to the firmware
++ * @vcp: the VCP, started
++ * @id: the message number
++ * @data: the message
++ * @len: its length in bytes
++ * @timeout_ms: how long to wait for the firmware to read the previous message
++ *
++ * Return: 0 or a negative error number.
++ */
++int mtk_vcp_ipi_send(struct mtk_vcp *vcp, enum mtk_vcp_ipi_id id, const void *data,
++		     size_t len, unsigned int timeout_ms)
++{
++	const struct mtk_vcp_ipi_desc *desc = NULL;
++	struct mtk_vcp_mbox *mbox;
++	unsigned int i;
++	int ret;
++
++	for (i = 0; i < vcp->data->num_tx; i++)
++		if (vcp->data->tx[i].id == id)
++			desc = &vcp->data->tx[i];
++	if (!desc || !len || len > desc->words * sizeof(u32))
++		return -EINVAL;
++	mbox = &vcp->mbox[desc->mbox];
++
++	guard(mutex)(&mbox->lock);
++	if (!READ_ONCE(vcp->running))
++		return -EIO;
++	if (!wait_for_completion_timeout(&mbox->idle, msecs_to_jiffies(timeout_ms)))
++		return -ETIMEDOUT;
++	if (!READ_ONCE(vcp->running))
++		return -EIO;
++
++	memset(mbox->buf, 0, sizeof(mbox->buf));
++	memcpy(mbox->buf, data, len);
++	mbox->info.msg = mbox->buf;
++	mbox->info.len = DIV_ROUND_UP(len, sizeof(u32));	/* the mailbox counts in words */
++	mbox->info.id = desc->id;
++	mbox->info.index = desc->index;
++	mbox->info.slot_ofs = desc->index * sizeof(u64);
++
++	ret = mbox_send_message(mbox->chan, &mbox->info);
++	if (ret < 0) {
++		complete(&mbox->idle);
++		return ret;
++	}
++	return 0;
++}
++EXPORT_SYMBOL_GPL(mtk_vcp_ipi_send);
++
++/* ---- start and stop ---- */
++
++static int mtk_vcp_release(struct mtk_vcp *vcp)
++{
++	u32 val;
++
++	guard(mutex)(&vcp->lock);
++	/*
++	 * Without this, every read of the core's registers is a fatal bus error. The bootloader
++	 * leaves them open, and so does this driver when the core stops.
++	 */
++	mtk_vcp_smc(MTK_SIP_VCP_REG_ACCESS, 1, 0);
++	vcp->rstn = readl(vcp->core + VCP_RSTN);
++	if (vcp->rstn & VCP_RSTN_CORE)
++		return dev_err_probe(vcp->dev, -EBUSY, "already running\n");
++
++	/* The last request to halt stays set. The firmware would obey it right after its start. */
++	val = readl(vcp->cfg + VCP_GIPC_SET);
++	if (val)
++		writel(val, vcp->cfg + VCP_GIPC_CLR);
++
++	writel(0, vcp->core + VCP_GPR5);
++	writel(mtk_vcp_pack_addr(vcp->mem_dma), vcp->core + VCP_GPR1);
++	writel(vcp->data->mem_size, vcp->core + VCP_GPR2);
++	if (readl(vcp->core + VCP_GPR1) != mtk_vcp_pack_addr(vcp->mem_dma))
++		return dev_err_probe(vcp->dev, -EIO, "registers do not hold their values\n");
++
++	vcp->released = true;
++	WRITE_ONCE(vcp->running, true);
++	mtk_vcp_smc(MTK_SIP_VCP_CONTROL, VCP_CONTROL_RESET_RELEASE, 1);
++	return 0;
++}
++
++/* Does nothing if the core is in reset already. */
++static int mtk_vcp_halt(struct mtk_vcp *vcp)
++{
++	u32 val;
++	int i;
++
++	WRITE_ONCE(vcp->running, false);
++	for (i = 0; i < VCP_MBOX_NUM; i++) {
++		complete(&vcp->mbox[i].idle);
++		/* No mtk_vcp_ipi_send() uses the mailbox after this. */
++		guard(mutex)(&vcp->mbox[i].lock);
++	}
++
++	guard(mutex)(&vcp->lock);
++	if (!vcp->released)
++		return 0;
++
++	writel(VCP_GIPC_HALT, vcp->cfg + VCP_GIPC_SET);
++	readl_poll_timeout(vcp->core + VCP_GPR5, val, val == VCP_GPR5_READY_TO_STOP,
++			   USEC_PER_MSEC, 200 * USEC_PER_MSEC);
++	if (readl_poll_timeout(vcp->core + VCP_STATUS, val,
++			       (val & VCP_STATUS_HALTED) == VCP_STATUS_HALTED,
++			       USEC_PER_MSEC, 100 * USEC_PER_MSEC))
++		dev_warn(vcp->dev, "firmware does not halt (%#x), resetting it anyway\n", val);
++
++	mtk_vcp_smc(MTK_SIP_VCP_CONTROL, VCP_CONTROL_RESET_SET, 1);
++	/* The codec hardware finishes the frame it works on by itself. */
++	msleep(50);
++	val = readl(vcp->core + VCP_RSTN);
++	if (val != vcp->rstn) {
++		dev_err(vcp->dev, "core does not stop: %#x, was %#x\n", val, vcp->rstn);
++		return -EIO;
++	}
++	vcp->released = false;
++	return 0;
++}
++
++static int mtk_vcp_attach(struct rproc *rproc)
++{
++	struct mtk_vcp *vcp = rproc->priv;
++	int ret;
++
++	if (vcp->released)
++		return -EIO;	/* it could not be stopped */
++
++	/* Also keeps the IOMMU awake, through its device link */
++	ret = pm_runtime_resume_and_get(vcp->dev);
++	if (ret)
++		return ret;
++	ret = clk_prepare_enable(vcp->clk);
++	if (ret)
++		goto err_pm;
++
++	memset(vcp->mem, 0, vcp->data->mem_size);
++	reinit_completion(&vcp->ready);
++	vcp->ready_msg = 0;
++
++	ret = mtk_vcp_request_mboxes(vcp);
++	if (ret)
++		goto err_clk;
++	ret = mtk_vcp_release(vcp);
++	if (ret)
++		goto err_mbox;
++
++	if (!wait_for_completion_timeout(&vcp->ready, msecs_to_jiffies(VCP_BOOT_TIMEOUT_MS))) {
++		dev_err(vcp->dev, "firmware does not start, pc %#x status %#x\n",
++			readl(vcp->core + VCP_PC), readl(vcp->core + VCP_STATUS));
++		ret = -ETIMEDOUT;
++	} else if (vcp->ready_msg != vcp->data->ready_msg) {
++		dev_err(vcp->dev, "unexpected firmware, says %#x\n", vcp->ready_msg);
++		ret = -EPROTO;
++	}
++	if (!ret)
++		return 0;
++
++	/* If it runs on, it must keep its memory: leave the power on. */
++	if (mtk_vcp_halt(vcp))
++		return ret;
++err_mbox:
++	WRITE_ONCE(vcp->running, false);
++	mtk_vcp_free_mboxes(vcp);
++err_clk:
++	clk_disable_unprepare(vcp->clk);
++err_pm:
++	pm_runtime_put(vcp->dev);
++	return ret;
++}
++
++static int mtk_vcp_detach(struct rproc *rproc)
++{
++	struct mtk_vcp *vcp = rproc->priv;
++	int ret;
++
++	ret = mtk_vcp_halt(vcp);
++	if (ret)
++		return ret;
++	mtk_vcp_free_mboxes(vcp);
++	clk_disable_unprepare(vcp->clk);
++	pm_runtime_put(vcp->dev);
++	return 0;
++}
++
++static const struct rproc_ops mtk_vcp_rproc_ops = {
++	.attach = mtk_vcp_attach,
++	.detach = mtk_vcp_detach,
++};
++
++/**
++ * mtk_vcp_start() - start the firmware, or keep it running for one more user
++ * @vcp: the VCP
++ *
++ * Return: 0 or a negative error number.
++ */
++int mtk_vcp_start(struct mtk_vcp *vcp)
++{
++	return rproc_boot(vcp->rproc);
++}
++EXPORT_SYMBOL_GPL(mtk_vcp_start);
++
++/**
++ * mtk_vcp_stop() - undo mtk_vcp_start(). The last user stops the firmware.
++ * @vcp: the VCP
++ *
++ * Return: 0 or a negative error number.
++ */
++int mtk_vcp_stop(struct mtk_vcp *vcp)
++{
++	return rproc_detach(vcp->rproc);
++}
++EXPORT_SYMBOL_GPL(mtk_vcp_stop);
++
++/**
++ * mtk_vcp_kill() - stop a firmware that misbehaves, whoever else uses it
++ * @vcp: the VCP
++ *
++ * All messages fail from here on. Every user still has to call mtk_vcp_stop(); after the last
++ * one, the firmware can be started again.
++ *
++ * Return: 0 if the firmware is stopped, a negative error number if it runs on.
++ */
++int mtk_vcp_kill(struct mtk_vcp *vcp)
++{
++	return mtk_vcp_halt(vcp);
++}
++EXPORT_SYMBOL_GPL(mtk_vcp_kill);
++
++/**
++ * mtk_vcp_get_mem() - get a part of the memory shared with the firmware
++ * @vcp: the VCP
++ * @id: which part
++ * @dma: its address for the firmware
++ * @size: its size
++ *
++ * Starting the firmware clears it.
++ *
++ * Return: its address for the CPU.
++ */
++void *mtk_vcp_get_mem(struct mtk_vcp *vcp, enum mtk_vcp_mem_id id, dma_addr_t *dma, size_t *size)
++{
++	const struct mtk_vcp_mem_desc *desc = &vcp->data->mem[id];
++
++	*dma = vcp->mem_dma + desc->offset;
++	*size = desc->size;
++	return vcp->mem + desc->offset;
++}
++EXPORT_SYMBOL_GPL(mtk_vcp_get_mem);
++
++static void mtk_vcp_put_device(void *dev)
++{
++	put_device(dev);
++}
++
++/**
++ * devm_mtk_vcp_get() - get the VCP that the "mediatek,vcp" property of a device refers to
++ * @dev: the device
++ *
++ * Return: the VCP or an ERR_PTR().
++ */
++struct mtk_vcp *devm_mtk_vcp_get(struct device *dev)
++{
++	struct platform_device *pdev;
++	struct device_node *np;
++	struct mtk_vcp *vcp;
++	int ret;
++
++	np = of_parse_phandle(dev->of_node, "mediatek,vcp", 0);
++	if (!np)
++		return ERR_PTR(-ENODEV);
++	pdev = of_find_device_by_node(np);
++	of_node_put(np);
++	if (!pdev)
++		return ERR_PTR(-EPROBE_DEFER);
++	ret = devm_add_action_or_reset(dev, mtk_vcp_put_device, &pdev->dev);
++	if (ret)
++		return ERR_PTR(ret);
++
++	/* The user goes away before the VCP does. */
++	if (!device_link_add(dev, &pdev->dev, DL_FLAG_AUTOREMOVE_CONSUMER))
++		return ERR_PTR(-EINVAL);
++	vcp = platform_get_drvdata(pdev);
++	return vcp ?: ERR_PTR(-EPROBE_DEFER);
++}
++EXPORT_SYMBOL_GPL(devm_mtk_vcp_get);
++
++static int mtk_vcp_check_firmware(struct mtk_vcp *vcp)
++{
++	int ret;
++
++	ret = pm_runtime_resume_and_get(vcp->dev);
++	if (ret)
++		return ret;
++	mtk_vcp_smc(MTK_SIP_VCP_REG_ACCESS, 1, 0);
++	if (!readl(vcp->sram) || !readl(vcp->sram + VCP_SRAM_IMAGE))
++		ret = -ENODEV;
++	pm_runtime_put(vcp->dev);
++	return ret;
++}
++
++static void mtk_vcp_release_power(void *dev)
++{
++	dev_pm_genpd_rpm_always_on(dev, false);
++	dev_pm_syscore_device(dev, false);
++}
++
++static int mtk_vcp_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct mtk_vcp *vcp;
++	struct rproc *rproc;
++	int i, ret;
++
++	if (!device_iommu_mapped(dev))
++		return dev_err_probe(dev, -EINVAL, "needs an IOMMU\n");
++
++	rproc = devm_rproc_alloc(dev, "vcp", &mtk_vcp_rproc_ops, NULL, sizeof(*vcp));
++	if (!rproc)
++		return -ENOMEM;
++	vcp = rproc->priv;
++	vcp->dev = dev;
++	vcp->rproc = rproc;
++	vcp->data = of_device_get_match_data(dev);
++	init_completion(&vcp->ready);
++	ret = devm_mutex_init(dev, &vcp->lock);
++	if (!ret)
++		ret = devm_mutex_init(dev, &vcp->handler_lock);
++	if (ret)
++		return ret;
++	for (i = 0; i < VCP_MBOX_NUM; i++) {
++		vcp->mbox[i].vcp = vcp;
++		init_completion(&vcp->mbox[i].idle);
++		ret = devm_mutex_init(dev, &vcp->mbox[i].lock);
++		if (ret)
++			return ret;
++	}
++	vcp->handler = devm_kcalloc(dev, vcp->data->num_rx, sizeof(*vcp->handler), GFP_KERNEL);
++	if (!vcp->handler)
++		return -ENOMEM;
++
++	vcp->sram = devm_platform_ioremap_resource_byname(pdev, "sram");
++	if (IS_ERR(vcp->sram))
++		return PTR_ERR(vcp->sram);
++	vcp->cfg = devm_platform_ioremap_resource_byname(pdev, "cfg");
++	if (IS_ERR(vcp->cfg))
++		return PTR_ERR(vcp->cfg);
++	vcp->core = devm_platform_ioremap_resource_byname(pdev, "core");
++	if (IS_ERR(vcp->core))
++		return PTR_ERR(vcp->core);
++	vcp->clk = devm_clk_get(dev, NULL);
++	if (IS_ERR(vcp->clk))
++		return dev_err_probe(dev, PTR_ERR(vcp->clk), "clock\n");
++
++	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(34));
++	if (ret)
++		return ret;
++	vcp->mem = dmam_alloc_coherent(dev, vcp->data->mem_size, &vcp->mem_dma, GFP_KERNEL);
++	if (!vcp->mem)
++		return -ENOMEM;
++
++	/*
++	 * Once its power domain was off, the loader in the SRAM does not start again. So the domain
++	 * stays on while this device sleeps, and while the system sleeps. Only the domain: the
++	 * suppliers of this device, like the IOMMU, may sleep whenever the core is stopped.
++	 */
++	dev_pm_syscore_device(dev, true);
++	ret = dev_pm_genpd_rpm_always_on(dev, true);
++	if (ret)
++		return dev_err_probe(dev, ret, "power domain\n");
++	ret = devm_add_action_or_reset(dev, mtk_vcp_release_power, dev);
++	if (ret)
++		return ret;
++	ret = devm_pm_runtime_enable(dev);
++	if (ret)
++		return ret;
++	ret = mtk_vcp_check_firmware(vcp);
++	if (ret)
++		return dev_err_probe(dev, ret, "no firmware from the bootloader\n");
++
++	rproc->state = RPROC_DETACHED;
++	rproc->auto_boot = false;
++	rproc->recovery_disabled = true;
++	rproc->sysfs_read_only = true;	/* its users start and stop it */
++	ret = devm_rproc_add(dev, rproc);
++	if (ret)
++		return ret;
++	platform_set_drvdata(pdev, vcp);	/* devm_mtk_vcp_get() waits for this */
++	return 0;
++}
++
++static void mtk_vcp_shutdown(struct platform_device *pdev)
++{
++	mtk_vcp_kill(platform_get_drvdata(pdev));
++}
++
++static const struct mtk_vcp_ipi_desc mt6835_tx[] = {
++	{ MTK_VCP_IPI_VDEC_CMD, .mbox = 0, .index = 0, .words = 18 },
++};
++
++static const struct mtk_vcp_ipi_desc mt6835_rx[] = {
++	{ MTK_VCP_IPI_VDEC_MSG, .mbox = 0, .index = 9, .words = 18 },
++	{ MTK_VCP_IPI_READY_0, .mbox = 1, .index = 8, .words = 1 },
++	{ MTK_VCP_IPI_READY_1, .mbox = 3, .index = 15, .words = 1 },
++};
++
++static const struct mtk_vcp_data mt6835_data = {
++	.tx = mt6835_tx,
++	.rx = mt6835_rx,
++	.num_tx = ARRAY_SIZE(mt6835_tx),
++	.num_rx = ARRAY_SIZE(mt6835_rx),
++	.mem = {
++		[MTK_VCP_MEM_VDEC] = { 0x0, 0x78000 },
++		[MTK_VCP_MEM_VDEC_PROP] = { 0x200000, 0x400 },
++		[MTK_VCP_MEM_VDEC_LOG] = { 0x200800, 0x400 },
++	},
++	.mem_size = SZ_4M,
++	.ready_msg = SZ_128K,
++};
++
++static const struct of_device_id mtk_vcp_of_match[] = {
++	{ .compatible = "mediatek,mt6835-vcp", .data = &mt6835_data },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, mtk_vcp_of_match);
++
++static struct platform_driver mtk_vcp_driver = {
++	.probe = mtk_vcp_probe,
++	.shutdown = mtk_vcp_shutdown,
++	.driver = {
++		.name = "mtk-vcp",
++		.of_match_table = mtk_vcp_of_match,
++		.suppress_bind_attrs = true,
++	},
++};
++
++/* Never unloaded: the power domain would go off, and the firmware needs a reboot after that. */
++builtin_platform_driver(mtk_vcp_driver);
++
++MODULE_DESCRIPTION("MediaTek Video Companion Processor driver");
++MODULE_LICENSE("GPL");
+diff --git a/include/linux/remoteproc/mtk_vcp.h b/include/linux/remoteproc/mtk_vcp.h
+new file mode 100644
+index 0000000..6e78d8d
+--- /dev/null
++++ b/include/linux/remoteproc/mtk_vcp.h
+@@ -0,0 +1,46 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * MediaTek Video Companion Processor (VCP)
++ */
++#ifndef __LINUX_REMOTEPROC_MTK_VCP_H
++#define __LINUX_REMOTEPROC_MTK_VCP_H
++
++#include <linux/types.h>
++
++struct device;
++struct mtk_vcp;
++
++/* Message numbers, as the firmware counts them */
++enum mtk_vcp_ipi_id {
++	MTK_VCP_IPI_VDEC_CMD = 0,	/* to the VCP */
++	MTK_VCP_IPI_VDEC_MSG = 1,	/* from the VCP */
++	MTK_VCP_IPI_READY_0 = 5,
++	MTK_VCP_IPI_READY_1 = 22,
++};
++
++/* Parts of the memory shared with the firmware */
++enum mtk_vcp_mem_id {
++	MTK_VCP_MEM_VDEC,
++	MTK_VCP_MEM_VDEC_PROP,
++	MTK_VCP_MEM_VDEC_LOG,
++	MTK_VCP_MEM_NUM,
++};
++
++/* Called from a thread that may sleep */
++typedef void (*mtk_vcp_ipi_handler_t)(void *priv, const void *data, size_t len);
++
++struct mtk_vcp *devm_mtk_vcp_get(struct device *dev);
++
++int mtk_vcp_start(struct mtk_vcp *vcp);
++int mtk_vcp_stop(struct mtk_vcp *vcp);
++int mtk_vcp_kill(struct mtk_vcp *vcp);
++
++int mtk_vcp_ipi_register(struct mtk_vcp *vcp, enum mtk_vcp_ipi_id id,
++			 mtk_vcp_ipi_handler_t handler, void *priv);
++void mtk_vcp_ipi_unregister(struct mtk_vcp *vcp, enum mtk_vcp_ipi_id id);
++int mtk_vcp_ipi_send(struct mtk_vcp *vcp, enum mtk_vcp_ipi_id id, const void *data,
++		     size_t len, unsigned int timeout_ms);
++
++void *mtk_vcp_get_mem(struct mtk_vcp *vcp, enum mtk_vcp_mem_id id, dma_addr_t *dma, size_t *size);
++
++#endif
+-- 
+2.98.0
+
