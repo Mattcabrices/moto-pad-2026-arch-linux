@@ -33,12 +33,12 @@ Needs, in this order:
 - mailbox: mtk-vcp-mailbox fixes by Venkat Yadlapati (4) [2]
 - [PATCH 1/7] media: v4l2: Add the MediaTek MT21S tiled NV12 format [1]
 
-Tested on the tablet, 7.4 with this series, 2026-12-26:
+Tested on the tablet, 7.4 with this series, 2026-12-26 and 27:
 - H.264 (640x480, 1920x1080, with and without B frames), HEVC and VP9
   (1920x1080): every frame is the same as from FFmpeg's software decoder
 - four streams at once, players killed in the middle, the driver unloaded
   and loaded five times
-- system sleep (s2idle) five times, 6 to 20 seconds: playback is exact
+- system sleep (s2idle) five times, 8 to 60 seconds: playback is exact
   afterwards. While a video is open, sleep is refused and playback goes on
 - v4l2-compliance 1.32.0 with streaming tests, for H.264, HEVC and VP9: 55
   tests, 55 succeeded, no warnings. It tests the default format only, so a
@@ -82,7 +82,6 @@ Not tested, not known:
   the firmware accepts the calls, but the VCP's power domain, which stays
   on, keeps the IOMMU's domain on as well, so nothing was lost in sleep
 - what keeping these domains on costs in system sleep
-
 - conformance streams that end with an error: larger than 2560x1440 or
   smaller than 16 pixels; VP9 that starts with an intra-only frame, or has
   spatial layers; an HEVC stream with parameter sets that change (VPSSPSPPS_A)
@@ -104,11 +103,12 @@ Not tested, not known:
     the like), all others in them are right
 - the firmware skips HEVC in 4:2:2 and 4:4:4 without an error, so such a
   stream ends without a source change event
-
 - for H.264 the driver looks at the parameter sets and the first slice header
   itself (mtk_vcp_vdec_h264.c). The firmware decodes slice groups, SP slices
   and monochrome wrongly without an error, so these are refused now, and it
-  leaves out the left and top offset of the cropping window
+  leaves out the left and top offset of the cropping window. If only that
+  offset changes within a stream, the driver does not notice (not seen in
+  any stream so far)
 - the firmware rounds odd VP9 sizes up, so the driver reads the size from the
   frame header. A frame that takes its size from a reference keeps the last
   one that was read
