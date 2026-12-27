@@ -317,6 +317,8 @@ static void start(struct slot *s, struct vdec_start *m)
 	} else if (!v->dec.fb) {
 		oops("no frame");
 		v->dec.changed = VDEC_CHG_MORE_FRAMES;
+	} else if (au.flags & FAKE_KEEP) {
+		;	/* the driver never hears of this frame again */
 	} else if ((au.flags & FAKE_MORE) && !s->more) {	/* keeps this frame as a reference and wants another */
 		s->more = true;
 		s->pic[v->dec.fb - 1] = (struct pic){ .fb = v->dec.fb, .y = v->dec.fb_dma[0], .id = 7, .used = true, .shown = true };

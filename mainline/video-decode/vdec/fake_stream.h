@@ -13,5 +13,6 @@
 #define FAKE_UNSUPPORTED	16
 #define FAKE_DIE		32	/* the firmware never answers again */
 #define FAKE_MORE		64	/* needs one frame more first */
+#define FAKE_KEEP		128	/* the frame is kept, and never shown */
 struct fake_au { __u32 magic, w, h, id, flags; };	/* id: place in display order */
 #endif

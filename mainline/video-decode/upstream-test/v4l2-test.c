@@ -496,12 +496,13 @@ static void t_damaged(int ahead)
 	dec_close(&d);
 }
 
-static void t_unsupported(void)
+static void t_unsupported(int keep)
 {
 	struct dec d;
-	int n = make(A, 0, 20, 1280, 720), ok = !dec_open(&d, V4L2_PIX_FMT_H264, 1280, 720);
+	int n = make(A, 0, keep ? 60 : 20, 1280, 720), ok = !dec_open(&d, V4L2_PIX_FMT_H264, 1280, 720);
 
-	A[12].flags |= FAKE_UNSUPPORTED;
+	for (int i = 12; i < (keep ? n : 13); i++)
+		A[i].flags |= keep ? FAKE_KEEP : FAKE_UNSUPPORTED;
 	ok = ok && !stream(&d, OUT, 1);
 	if (ok) {
 		ok = play(&d, A, n, 1) && d.err;
@@ -516,7 +517,7 @@ static void t_unsupported(void)
 			say(&d, "no error");
 		}
 	}
-	result(ok, "unsupported stream reports an error, then works again", &d);
+	result(ok, keep ? "firmware keeps all frames: an error, then works again" : "unsupported stream reports an error, then works again", &d);
 	dec_close(&d);
 }
 
@@ -661,7 +662,9 @@ int main(int c, char **v)
 		t_seek(1);
 		t_stop();
 		t_damaged(ahead);
-		t_unsupported();
+		t_unsupported(0);
+		if (!ahead)
+			t_unsupported(1);
 		t_export();
 		t_five();
 	} else {
