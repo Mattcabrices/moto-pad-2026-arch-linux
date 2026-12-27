@@ -365,6 +365,7 @@ install -d -o $USERNAME -g $USERNAME /home/$USERNAME/.config/autostart
 [ -f /etc/xdg/autostart/onboard-autostart.desktop ] && cp /etc/xdg/autostart/onboard-autostart.desktop /home/$USERNAME/.config/autostart/ && chown $USERNAME:$USERNAME /home/$USERNAME/.config/autostart/onboard-autostart.desktop
 systemctl enable pad-modules.service pad-usb-gadget.service pad-growfs.service pad-boot-ok.service \
   systemd-networkd.service NetworkManager.service sshd.service >/dev/null 2>&1
+systemctl enable $WIFI_UNIT $BT_UNIT pad-audio.service
 systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service >/dev/null 2>&1 || true
 systemctl disable systemd-networkd-wait-online.service NetworkManager-wait-online.service >/dev/null 2>&1 || true
 EOF

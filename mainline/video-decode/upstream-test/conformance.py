@@ -42,9 +42,11 @@ def run(job):
         fifo = d + '/f'; os.mkfifo(fifo)
         md = subprocess.Popen(['md5sum', fifo], stdout=subprocess.PIPE, text=True)
         try: p = subprocess.run([tool, dev, codec, path], capture_output=True, text=True, timeout=100, env=dict(os.environ, HW_DUMP=fifo, HW_I420='1', HW_SECS='90')); last = (p.stdout.strip().split('\n') or [''])[-1]
-        except subprocess.TimeoutExpired: last = 'HANGS'
+        except subprocess.TimeoutExpired: p = None; last = 'HANGS'
         try: got = md.communicate(timeout=5)[0][:32]
         except subprocess.TimeoutExpired: md.kill(); got = ''
+    sig = -p.returncode if p and p.returncode < 0 else 0
+    if sig: return 'ERROR', suite, v['name'], f"{v.get('profile') or ('' if known else v['output_format'])}: signal {sig}" + (f' ({last})' if last else '')
     good = last.startswith('OK') and got == v['result'].lower()
     bad = 'WRONG' if last.startswith('OK') else 'HANGS' if last == 'HANGS' or float((re.findall(r'([\d.]+) s$', last) or [0])[0]) >= 90 else 'ERROR'
     if known: return 'PASS' if good else bad, suite, v['name'], f"{v.get('profile') or ''}: {last}" + ('' if good or not last.startswith('OK') else ', wrong md5')

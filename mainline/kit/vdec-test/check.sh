@@ -25,5 +25,8 @@ for f in *.h264 *.hevc; do	# name-WIDTHxHEIGHT.codec, sums of its frames in name
 	if [ $r = 0 ] && [ "$(cat "$T/got")" = "$(cat "${f%.*}.sums")" ]; then echo "PASS $f: every frame exact, $(grep -o '[0-9.]* frames/s' "$T/log")"
 	else echo "FAIL $f (exit $r, $(comm -12 "$T/got" "${f%.*}.sums" | wc -l) of $(wc -l < "${f%.*}.sums") frames exact)"; tail -4 "$T/log" | cut -c1-300; bad=1; fi
 done
-dmesg | sed -n "/$mark/,\$p" | grep -aiE 'vcp|vdec|iommu|larb|smi|secure banks|WARNING|BUG|Oops|fault' > "$T/k"; [ ! -s "$T/k" ] || { echo "kernel messages:"; tail -30 "$T/k"; }
+dmesg | sed -n "/$mark/,\$p" > "$T/d"
+grep -qF "$mark" "$T/d" || { echo "FAIL the start mark is gone from the kernel log"; bad=1; }
+grep -aiE 'vcp|vdec|iommu|larb|smi|secure banks|WARNING|BUG|Oops|fault' "$T/d" > "$T/k"; [ ! -s "$T/k" ] || { echo "kernel messages:"; tail -30 "$T/k"; }
+grep -aE 'WARNING:|BUG:|Oops|Call trace:|fault type=' "$T/d" > "$T/e"; [ ! -s "$T/e" ] || { echo "FAIL kernel errors:"; cat "$T/e"; bad=1; }
 [ $bad = 0 ] && echo "ALL PASS" || echo "SOMETHING FAILED"; exit $bad

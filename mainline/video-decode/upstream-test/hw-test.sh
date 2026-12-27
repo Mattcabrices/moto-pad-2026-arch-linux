@@ -67,15 +67,16 @@ P
 }
 # each frame must be one of its clip's; segments must have every frame, once, unless a seek cuts them or the one after them off
 t() {
-	local what=$1 c=$2 i=0 a f got r out next; shift 2; out=$(timeout 60 ./hw-test "$dev" "$c" "$@"); r=$?; local w=
+	local what=$1 c=$2 i=0 a f got r out next; shift 2; out=$(timeout 60 ./hw-test "$dev" "$c" "$@"); r=$?; local w= n=0
 	for a in "$@"; do
 		f=${a%[=!]}; f=${f%@*}; got=$(sed -n "s/^f $i [0-9]* //p" <<< "$out")
 		[ -s "$f.ref" ] || { echo "FAIL no $f.ref"; bad=1; return; }
 		[ -z "$got" ] || [ -z "$(grep -vxFf "$f.ref" <<< "$got")" ] || w="$w; segment $i has $(grep -cvxFf "$f.ref" <<< "$got") wrong frames"
-		next=$((i + 2)); case $a${!next:-} in *[=!]*|*@*) ;; *) [ "$got" = "$(cat "$f.ref")" ] || w="$w; segment $i: $(grep -c . <<< "$got") of $(wc -l < "$f.ref") frames, or out of order" ;; esac
+		next=$((i + 2)); case $a${!next:-} in *[=!]*|*@*) [ -n "$got" ] || n=$((n + 1)) ;; *) [ "$got" = "$(cat "$f.ref")" ] || w="$w; segment $i: $(grep -c . <<< "$got") of $(wc -l < "$f.ref") frames, or out of order" ;; esac
 		i=$((i + 1))
 	done
-	if [ $r = 0 ] && [ -z "$w" ]; then echo "PASS $c $what: $(tail -1 <<< "$out")"; else echo "FAIL $c $what: $(tail -1 <<< "$out")$w"; bad=1; fi
+	[ $n = 0 ] && n= || n="; $n cut segments without a frame"
+	if [ $r = 0 ] && [ -z "$w" ]; then echo "PASS $c $what: $(tail -1 <<< "$out")$n"; else echo "FAIL $c $what: $(tail -1 <<< "$out")$w$n"; bad=1; fi
 }
 run() {
 	local c a b d p o x y z

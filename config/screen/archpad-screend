@@ -17,7 +17,12 @@ import subprocess
 import sys
 import time
 
+# Vendor 5.15 kernel: an LED. Mainline: a PWM backlight class device. Both use brightness 0-255 or 0-max_brightness.
 LED = "/sys/class/leds/lcd-backlight"
+if not os.path.isdir(LED) and os.path.isdir("/sys/class/backlight"):
+    _bl = sorted(os.listdir("/sys/class/backlight"))
+    if _bl:
+        LED = "/sys/class/backlight/" + _bl[0]
 CTL_DIR = "/run/archpad-screen"
 CTL = CTL_DIR + "/ctl"
 STATE = CTL_DIR + "/state"
@@ -92,6 +97,20 @@ class UInput:
         os.write(self.fd, struct.pack(EV_FMT, 0, 0, EV_SYN, 0, 0))
 
 
+def pointer_device():
+    """An idle virtual mouse. labwc turns taps into mouse clicks (mouseEmulation in rc.xml), but only offers apps a mouse
+    if a pointing device exists. On the 5.15 kernel that was the stylus; on mainline there is none and taps went nowhere."""
+    fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+    fcntl.ioctl(fd, 0x40045564, EV_KEY)
+    fcntl.ioctl(fd, 0x40045565, 0x110)                    # BTN_LEFT
+    fcntl.ioctl(fd, 0x40045564, 2)                        # EV_REL
+    for axis in (0, 1):
+        fcntl.ioctl(fd, 0x40045566, axis)                 # UI_SET_RELBIT
+    os.write(fd, struct.pack("80sHHHHi", b"archpad touch pointer", 0x06, 0x1, 0x2, 1, 0) + b"\0" * (4 * 64 * 4))
+    fcntl.ioctl(fd, 0x5501)                               # UI_DEV_CREATE
+    return fd                                             # the device lives as long as this stays open
+
+
 class Screen:
     def __init__(self):
         self.on = True
@@ -99,6 +118,8 @@ class Screen:
         self.grabbed = []
 
     def brightness(self, v=None):
+        if not os.path.exists(LED + "/brightness"):   # no backlight: the power button must still work
+            return DEFAULT_BRIGHTNESS
         if v is None:
             with open(LED + "/brightness") as f:
                 return int(f.read())
@@ -121,7 +142,7 @@ class Screen:
             cur = self.brightness()
             if cur > 0:
                 self.saved = cur
-            for name in ("himax-touchscreen", "lenovo-stylus"):
+            for name in ("himax-touchscreen", "Himax HX83102J Touchscreen", "lenovo-stylus"):
                 path = find_input(name)
                 if path:
                     try:
@@ -149,7 +170,17 @@ class Screen:
 def main():
     read_conf()
     scr = Screen()
-    if scr.brightness() == 0:      # e.g. left off by a previous crash
+    low = 0
+    try:                           # the 0-255 default must fit the panel's own scale
+        with open(LED + "/max_brightness") as f:
+            m = int(f.read())
+        low = m // 100
+        if m > 0 and m != 255:
+            globals()["DEFAULT_BRIGHTNESS"] = max(1, DEFAULT_BRIGHTNESS * m // 255)
+    except OSError:
+        pass
+    # Left off by a crash, or by a restart with the screen off: systemd-backlight then saves 0 and brings it back as 1%.
+    if scr.brightness() <= low:
         scr.brightness(DEFAULT_BRIGHTNESS)
     os.makedirs(CTL_DIR, exist_ok=True)
     if not os.path.exists(CTL):
@@ -172,6 +203,12 @@ def main():
             ui = UInput([KEY_VOLUMEDOWN])
         except OSError as e:
             log("no uinput, volume down will not reach the desktop: %s" % e)
+    pointer = None
+    if not find_input("lenovo-stylus"):
+        try:
+            pointer = pointer_device()
+        except OSError as e:
+            log("no virtual pointer, taps will not reach apps: %s" % e)
     hall_path = find_input("hall_irq")
     if hall_path and (HALL_CLOSE or HALL_OPEN):
         fds[os.open(hall_path, os.O_RDONLY | os.O_NONBLOCK)] = "hall"
