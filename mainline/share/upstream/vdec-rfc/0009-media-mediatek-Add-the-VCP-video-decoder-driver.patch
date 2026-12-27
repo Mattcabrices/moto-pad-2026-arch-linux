@@ -1,4 +1,4 @@
-From 23da10f00cbdcfe125e442efa8be0b9b88d611af Mon Sep 17 00:00:00 2001
+From c3fbffad752858ba2f736dcd449d063e37449908 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 20:25:56 -0500
 Subject: [RFC PATCH 09/11] media: mediatek: Add the VCP video decoder driver
@@ -32,10 +32,10 @@ reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
  .../media/platform/mediatek/vcp-vdec/Kconfig  |   16 +
  .../media/platform/mediatek/vcp-vdec/Makefile |    4 +
  .../platform/mediatek/vcp-vdec/mtk_vcp_vdec.h |   65 +
- .../mediatek/vcp-vdec/mtk_vcp_vdec_drv.c      | 1810 +++++++++++++++++
+ .../mediatek/vcp-vdec/mtk_vcp_vdec_drv.c      | 1885 +++++++++++++++++
  .../mediatek/vcp-vdec/mtk_vcp_vdec_fw.c       |  883 ++++++++
  .../mediatek/vcp-vdec/mtk_vcp_vdec_fw.h       |  323 +++
- 9 files changed, 3114 insertions(+)
+ 9 files changed, 3189 insertions(+)
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/Kconfig
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/Makefile
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec.h
@@ -192,10 +192,10 @@ index 0000000..339768f
 +#endif
 diff --git a/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_drv.c b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_drv.c
 new file mode 100644
-index 0000000..8b1a9da
+index 0000000..675dd2a
 --- /dev/null
 +++ b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_drv.c
-@@ -0,0 +1,1810 @@
+@@ -0,0 +1,1885 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Stateful V4L2 video decoder with firmware on MediaTek's VCP
@@ -341,6 +341,8 @@ index 0000000..8b1a9da
 +	u32 cap_sequence;
 +	struct mtk_vcp_vdec_metadata metadata[VDEC_NUM_METADATA];
 +	u32 num_metadata;
++	u32 vp9_width;		/* as in the last frame header that had a size */
++	u32 vp9_height;
 +};
 +
 +static struct mtk_vcp_vdec_ctx *file_to_ctx(struct file *file)
@@ -759,6 +761,17 @@ index 0000000..8b1a9da
 +	.job_abort = mtk_vcp_vdec_job_abort,
 +};
 +
++/* Only if it is the size that the firmware has rounded up */
++static void set_odd_size(struct mtk_vcp_vdec_ctx *ctx, struct v4l2_rect *crop)
++{
++	if (ctx->codec != V4L2_PIX_FMT_VP9 ||
++	    round_up(ctx->vp9_width, 2) != round_up(crop->width, 2) ||
++	    round_up(ctx->vp9_height, 2) != round_up(crop->height, 2))
++		return;
++	crop->width = ctx->vp9_width;
++	crop->height = ctx->vp9_height;
++}
++
 +static bool read_fmt(struct mtk_vcp_vdec_ctx *ctx, struct mtk_vcp_vdec_fmt *fmt)
 +{
 +	struct device *dev = ctx->vdec->dev;
@@ -806,6 +819,7 @@ index 0000000..8b1a9da
 +		fmt->crop.width = crop.width;
 +		fmt->crop.height = crop.height;
 +	}
++	set_odd_size(ctx, &fmt->crop);
 +	return true;
 +}
 +
@@ -955,17 +969,78 @@ index 0000000..8b1a9da
 +	}
 +	if (changed & VDEC_CHANGED_RESOLUTION)
 +		ctx->new_header = true;		/* for the next job */
++	else if (ctx->have_header)
++		set_odd_size(ctx, &ctx->fmt.crop);
 +}
 +
-+/* The firmware does not look at the profile, and would decode the others to garbage. */
-+static bool vp9_profile_ok(struct vb2_buffer *vb)
-+{
-+	const u8 *data = vb2_plane_vaddr(vb, 0);
++struct vp9_bits {
++	const u8 *data;
++	u32 len;
++	u32 pos;
++};
 +
-+	if (!data || !vb2_get_plane_payload(vb, 0))
++/* Zeroes after the end */
++static u32 vp9_get(struct vp9_bits *b, u32 num)
++{
++	u32 val = 0;
++
++	for (; num; num--, b->pos++) {
++		val <<= 1;
++		if (b->pos / 8 < b->len)
++			val |= (b->data[b->pos / 8] >> (7 - b->pos % 8)) & 1;
++	}
++	return val;
++}
++
++/*
++ * Look at the start of the frame header, for two things that the firmware does not do: refuse
++ * the profiles that it would decode to garbage, and tell odd sizes. It rounds them up.
++ * Return: whether the profile is supported
++ */
++static bool vp9_read_header(struct mtk_vcp_vdec_ctx *ctx, struct vb2_buffer *vb)
++{
++	struct vp9_bits b = { vb2_plane_vaddr(vb, 0), vb2_get_plane_payload(vb, 0) };
++	bool inter, show, resilient, intra_only;
++	u32 width, height;
++	int i;
++
++	if (!b.data || vp9_get(&b, 2) != 2)	/* the firmware refuses other data */
 +		return true;
-+	/* The frame marker, then the two bits of the profile. The firmware refuses other data. */
-+	return (data[0] & 0xc0) != 0x80 || !(data[0] & 0x30);
++	if (vp9_get(&b, 2))			/* profile */
++		return false;
++	if (vp9_get(&b, 1))			/* shows an older frame, no header */
++		return true;
++	inter = vp9_get(&b, 1);
++	show = vp9_get(&b, 1);
++	resilient = vp9_get(&b, 1);
++	if (inter) {
++		intra_only = !show && vp9_get(&b, 1);
++		if (!resilient)
++			vp9_get(&b, 2);		/* reset_frame_context */
++		if (intra_only)
++			vp9_get(&b, 24);	/* sync code */
++		vp9_get(&b, 8);			/* refresh_frame_flags */
++		if (!intra_only) {
++			vp9_get(&b, 3 * 4);	/* references */
++			for (i = 0; i < 3; i++)
++				if (vp9_get(&b, 1))
++					return true;	/* has the size of a reference */
++		}
++	} else {
++		vp9_get(&b, 24);		/* sync code */
++		if (vp9_get(&b, 3) == 7)	/* RGB, not in this profile */
++			return true;
++		vp9_get(&b, 1);			/* color_range */
++	}
++	width = vp9_get(&b, 16) + 1;
++	height = vp9_get(&b, 16) + 1;
++	if (b.pos > b.len * 8)
++		return true;
++
++	guard(mutex)(&ctx->state_lock);
++	ctx->vp9_width = width;
++	ctx->vp9_height = height;
++	return true;
 +}
 +
 +/*
@@ -993,7 +1068,7 @@ index 0000000..8b1a9da
 +	int ret;
 +
 +	ret = send_params(ctx);
-+	if (!ret && ctx->codec == V4L2_PIX_FMT_VP9 && !vp9_profile_ok(vb)) {
++	if (!ret && ctx->codec == V4L2_PIX_FMT_VP9 && !vp9_read_header(ctx, vb)) {
 +		changed = VDEC_CHANGED_UNSUPPORTED;
 +	} else if (!ret) {
 +		if (dst)

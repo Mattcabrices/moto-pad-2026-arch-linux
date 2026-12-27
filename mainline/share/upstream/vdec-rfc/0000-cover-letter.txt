@@ -49,9 +49,9 @@ Tested on the tablet, 7.4 with this series, 2026-12-26:
   growing memory use
 - the 656 official conformance streams of fluster, by the md5 sums that
   come with them (JVT-AVC_V1, JVT-FR-EXT, JCT-VC-HEVC_V1,
-  VP9-TEST-VECTORS). 507 are exact, 4 of them in H.264 extended profile.
+  VP9-TEST-VECTORS). 510 are exact, 4 of them in H.264 extended profile.
   36 of other profiles (10 bit, 4:2:2, 4:4:4) end without a frame. 92 more
-  end with an error or without a frame, and 21 are not decoded right, see
+  end with an error or without a frame, and 18 are not decoded right, see
   below
 - 4:2:2, 4:4:4 and 10 bit end without a frame, and the next video works.
   The profile controls say what is supported
@@ -98,9 +98,12 @@ Not tested, not known:
   - HEVC: RPS_D and NUT_A have wrong or missing frames. Six streams show
     frames that should have been dropped (no_output_of_prior_pics_flag and
     the like), all others in them are right
-  - VP9 with an odd size: one row or column too many
 - the firmware skips H.264 and HEVC in 4:2:2 and 4:4:4 without an error, so
   such a stream ends without a source change event
+
+- the firmware rounds odd VP9 sizes up, so the driver reads the size from the
+  frame header. A frame that takes its size from a reference keeps the last
+  one that was read
 
 Questions:
 - The MT6983 driver [1] talks to a similar firmware with another message

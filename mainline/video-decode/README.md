@@ -46,11 +46,11 @@ The official conformance streams (`upstream-test/conformance.py`, 2026-12-26):
 |---|---|---|---|---|---|
 | H.264 | 204 | 169 | 23 | 2 | 10 |
 | HEVC | 147 | 120 | 11 | 8 | 8 |
-| VP9 | 305 | 218 | 2 | 82 | 3 |
+| VP9 | 305 | 221 | 2 | 82 | 0 |
 
 Most errors are sizes that the chip does not have (28 under 16 pixels, about 30 too large) and 26 VP9 streams that change the frame size in a way the driver cannot
 pass on. The wrong ones are listed in `../share/upstream/vdec-rfc/0000-cover-letter.txt`. They found three bugs in the driver, all fixed: VP9 in 4:2:2 and 4:4:4 and 24 of those 26 streams
-gave wrong pictures without an error, and two H.264 streams with slice groups never ended, because the firmware kept every frame buffer.
+gave wrong pictures without an error, and two H.264 streams with slice groups never ended, because the firmware kept every frame buffer. The driver also reads odd VP9 sizes itself now, which the firmware rounds up.
 
 The rest of this page describes the first version.
 
