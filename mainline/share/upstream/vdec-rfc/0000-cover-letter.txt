@@ -21,7 +21,9 @@ Written with Claude (Anthropic). GPT 6.2 Sol (OpenAI) and Gemini 4 Neon
 (Google) reviewed an earlier version. The message layouts and the order of
 the start-up steps come from MediaTek's published GPL kernel source and from
 the type information (BTF) in the tablet's stock decoder module, the clock
-gates from the tables in the stock clock module.
+gates from the tables in the stock clock module. How the co-processor
+reaches memory was found by tracing its firmware on the tablet, and by
+reading the binary code of the hypervisor.
 
 Needs, in this order:
 - the MT6835 port, github.com/jimmielin/linux 96ac02f92f0c

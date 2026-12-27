@@ -1,0 +1,56 @@
+Subject: [RFC PATCH v3 0/2] iommu/mediatek: Page table shared with the hypervisor on MT6835
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
+
+DRAFT, not sent to the mailing lists. No Signed-off-by yet.
+
+The video co-processor (VCP) of the MT6835 (Moto Pad 2026 / Lenovo
+"sycamore") reaches memory through bank 1 of the multimedia IOMMU. That
+bank belongs to MediaTek's GenieZone hypervisor. Linux cannot write to it.
+
+The hypervisor can copy the entries of Linux's page table to that bank, but
+only if it finds an alias "mtksmmu0" in the devicetree that the bootloader
+gives it, and only when it is asked to after each change. It then also puts
+its copy in the place of Linux's table for bank 0, which the display uses.
+So with the alias and without these patches, the display loses its buffers.
+
+- Patch 1 reserves the addresses at which the hypervisor maps the
+  co-processor's firmware
+- Patch 2 asks for an update after every map and unmap
+
+They are needed by the video decoder, which is a series of its own.
+
+Needs the MT6835 port, github.com/jimmielin/linux 96ac02f92f0c, which is not
+in mainline yet. That port is by Haipeng Lin, who also reviewed the first
+version of these patches.
+
+Tested on one tablet, 7.4:
+- display, and the video decoder with every frame compared, also after
+  system sleep (s2idle)
+- an update of the whole 16 GiB in one go, as in the second version, took
+  2.3 ms on average (50 runs). It is now done in steps of 256 MiB, with
+  interrupts off for one step at a time
+
+Tested in an emulator that runs the hypervisor's own code: 6000 random maps
+and unmaps, with the second version. Without the alias it reports no IOMMU,
+and the driver makes no further calls.
+
+Not tested, not known:
+- another firmware version, or another MT6835 device
+- whether updates while the IOMMU is powered down are always safe. No failed
+  update was logged, but it was not tested on purpose
+
+Questions:
+- Is a driver for this undocumented interface acceptable at all, or can
+  MediaTek describe it?
+- Is it right that a failed update makes the map fail? A failed update
+  after an unmap can only be logged, and leaves the old entry in the copy.
+- The calls are made after the page table lock was dropped, with a lock of
+  their own. Is there a better place than iotlb_sync and iotlb_sync_map?
+
+Changes since v2:
+- updates in steps of 256 MiB
+- the alias is no longer added to the kernel's devicetree
+
+Changes since v1:
+- the range of the firmware is reserved
+- a failed update makes the map fail

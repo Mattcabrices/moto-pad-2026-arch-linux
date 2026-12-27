@@ -23,8 +23,9 @@ there without this change, or the display loses its buffers.
 An update of the whole 16 GiB range takes 2.3 ms on average, so do it in
 steps, with interrupts on in between.
 
-The hypervisor interface is not documented. It was worked out from
-the behaviour of one tablet and MediaTek's published kernel sources.
+The hypervisor interface is not documented. It was worked out from the
+hypervisor's binary code and behaviour on one tablet, and from MediaTek's
+published kernel sources.
 
 Haipeng Lin reviewed the first version. Updating in steps, and keeping the
 alias out of the kernel's devicetree, come from that review.
