@@ -1,6 +1,6 @@
-From 02e3925ed45a53638268a017981a8da8d575a70f Mon Sep 17 00:00:00 2001
+From 1604ae88c465786d1a6167fcaebb3c0d6ecb7f68 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
-Date: Sat, 26 Dec 2026 18:29:10 -0500
+Date: Sat, 26 Dec 2026 20:25:57 -0500
 Subject: [RFC PATCH 11/11] arm64: dts: mediatek: mt6835: Add the video decoder
 
 Add the video co-processor with its mailboxes, and the video decoder with
@@ -13,10 +13,10 @@ reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
  1 file changed, 103 insertions(+), 3 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/mediatek/mt6835.dtsi b/arch/arm64/boot/dts/mediatek/mt6835.dtsi
-index ce2bbf5..5ce0977 100644
+index 45a891a..30f2df1 100644
 --- a/arch/arm64/boot/dts/mediatek/mt6835.dtsi
 +++ b/arch/arm64/boot/dts/mediatek/mt6835.dtsi
-@@ -1163,6 +1163,50 @@ consys: consys@18002000 {
+@@ -1161,6 +1161,50 @@ consys: consys@18002000 {
  			emi-max-addr = <0x80000000>;
  		};
  
@@ -67,7 +67,7 @@ index ce2bbf5..5ce0977 100644
  		cam_sub1_bus: syscon@1a00c000 {
  			compatible = "mediatek,mt6835-cam-sub1-bus", "syscon";
  			reg = <0 0x1a00c000 0 0x1000>;
-@@ -1267,8 +1311,9 @@ power-domain@MT6835_POWER_DOMAIN_ISP_IPE {
+@@ -1265,8 +1309,9 @@ power-domain@MT6835_POWER_DOMAIN_ISP_IPE {
  
  					power-domain@MT6835_POWER_DOMAIN_VDE0 {
  						reg = <MT6835_POWER_DOMAIN_VDE0>;
@@ -79,7 +79,7 @@ index ce2bbf5..5ce0977 100644
  						#power-domain-cells = <0>;
  					};
  
-@@ -1415,11 +1460,66 @@ iommu_mm: iommu@1e802000 {
+@@ -1413,11 +1458,66 @@ iommu_mm: iommu@1e802000 {
  			compatible = "mediatek,mt6835-iommu-mm";
  			reg = <0 0x1e802000 0 0x1000>;
  			interrupts = <GIC_SPI 278 IRQ_TYPE_LEVEL_HIGH 0>;

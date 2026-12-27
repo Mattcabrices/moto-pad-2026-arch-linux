@@ -15,7 +15,8 @@ bindings with examples that pass dt_binding_check.
 
 Needs, in this order:
 - the MT6835 port, github.com/jimmielin/linux 96ac02f92f0c
-- [RFC v2] iommu/mediatek: hypervisor page table patches for MT6835 (3)
+- [RFC v3] iommu/mediatek: hypervisor page table patches for MT6835 (2),
+  and the alias mtksmmu0 in the devicetree that the bootloader gets
 - iommu/mediatek: Hold a reference to the cached groups. A fix for
   mainline: without it, loading the decoder a second time, or probing it
   again after a deferral, uses freed memory

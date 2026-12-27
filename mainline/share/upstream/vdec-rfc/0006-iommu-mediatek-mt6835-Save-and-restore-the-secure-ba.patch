@@ -1,6 +1,6 @@
-From c30a7c71a3a2ac0ab1b3c69867f4817ca03247c5 Mon Sep 17 00:00:00 2001
+From a8d1f98737cb1694eda77b14356069e1c87ef521 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
-Date: Sat, 26 Dec 2026 18:29:08 -0500
+Date: Sat, 26 Dec 2026 20:25:55 -0500
 Subject: [RFC PATCH 06/11] iommu/mediatek: mt6835: Save and restore the secure
  banks
 
@@ -19,10 +19,10 @@ reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
  1 file changed, 21 insertions(+)
 
 diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
-index 96b4c83..8d122c4 100644
+index b7b7500..404a3f8 100644
 --- a/drivers/iommu/mtk_iommu.c
 +++ b/drivers/iommu/mtk_iommu.c
-@@ -557,6 +557,25 @@ static void mtk_iommu_hyp_init(struct mtk_iommu_data *data)
+@@ -566,6 +566,25 @@ static void mtk_iommu_hyp_init(struct mtk_iommu_data *data)
  	data->hyp_shared = true;
  }
  
@@ -48,7 +48,7 @@ index 96b4c83..8d122c4 100644
  static irqreturn_t mtk_iommu_isr(int irq, void *dev_id)
  {
  	struct mtk_iommu_bank_data *bank = dev_id;
-@@ -1620,6 +1639,7 @@ static int __maybe_unused mtk_iommu_runtime_suspend(struct device *dev)
+@@ -1628,6 +1647,7 @@ static int __maybe_unused mtk_iommu_runtime_suspend(struct device *dev)
  		reg->int_main_control[i] = readl_relaxed(base + REG_MMU_INT_MAIN_CONTROL);
  		reg->ivrp_paddr[i] = readl_relaxed(base + REG_MMU_IVRP_PADDR);
  	} while (++i < data->plat_data->banks_num);
@@ -56,7 +56,7 @@ index 96b4c83..8d122c4 100644
  	clk_disable_unprepare(data->bclk);
  	return 0;
  }
-@@ -1645,6 +1665,7 @@ static int __maybe_unused mtk_iommu_runtime_resume(struct device *dev)
+@@ -1653,6 +1673,7 @@ static int __maybe_unused mtk_iommu_runtime_resume(struct device *dev)
  	if (!reg->wr_len_ctrl)
  		return 0;
  

@@ -19,11 +19,15 @@ The new version uses what the kernel already has: the co-processor is a `remotep
 the decoder is an ordinary platform driver, `mtk-vcp-vdec`, set up from the device tree. It does not reserve 276 MiB. mpv and Firefox work with both.
 
 To build it, take the port at `96ac02f92f0c` and apply, in this order:
-1. `../share/upstream/iommu-rfc-v2/` (3 patches: the hypervisor's copy of the page table)
+1. `../share/upstream/iommu-rfc-v3/` (2 patches: the hypervisor's copy of the page table; v3 updates it in steps of 256 MiB and leaves the devicetree alone)
 2. `mailbox: mtk-vcp-mailbox` fixes by Venkat Yadlapati (4 patches, patchwork series 1241711)
 3. `../share/upstream/iommu-fix/` (1 patch: **a fix for a use-after-free in mainline's own MediaTek IOMMU driver**, which reloading the decoder runs into)
 4. `media: v4l2: Add the MediaTek MT21S tiled NV12 format` (patch 1 of patchwork series 1241797)
 5. `../share/upstream/vdec-rfc/`
+
+Then add the alias `mtksmmu0 = "/soc/iommu@1e802000";` to `/aliases`, but only in the devicetree that the bootloader gets (`dtbo/sycamore-lk.dtso` in jimmielin's
+repository), not in the kernel's own. **Only with a kernel that has step 1:** any other one loses the display. A kernel started with kexec would write another
+page table address, and then the hypervisor halts the tablet.
 
 Load `mtk-vcp-mailbox`, `mtk_vcp` and `mtk-vcp-vdec` before the tablet sleeps for the first time after a start; otherwise the co-processor's firmware does not start until
 the next restart. `../share/vdec-boot/` does it at startup: a systemd service, and a script that expects the three modules and `../kit/vdec-test/load.sh` in

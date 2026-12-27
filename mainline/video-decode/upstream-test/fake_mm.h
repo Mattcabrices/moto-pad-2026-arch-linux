@@ -99,7 +99,7 @@ static void mm_smc(unsigned long fn, unsigned long a, unsigned long b, struct ar
 	} else if (fn == 0xbb00ffa7) {
 		if (s <= 0x106c00000ULL && e >= 0x106c00000ULL)
 			oops("update of the firmware's own mapping: that removes it");
-		if (e - s > SZ_256M) {
+		if (e - s > SZ_64M) {	/* a step of a full update; page by page that takes seconds here */
 			if (!xa_empty(&mm.copy))
 				oops("full update with mappings, not modelled");
 			return;
