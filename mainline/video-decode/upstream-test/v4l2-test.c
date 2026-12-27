@@ -29,7 +29,7 @@ struct dec {
 	int free_out[MAXB], nfree;
 	int paused;
 	int held[MAXB], nheld, hold;		/* frames the "player" still shows */
-	unsigned w, h, vw, vh, size;
+	unsigned w, h, vw, vh, size; int vx, vy;
 	int got[MAXF], ngot, min_id;		/* min_id: ids below are from before a seek */
 	char why[200];
 };
@@ -125,7 +125,7 @@ static int cap_start(struct dec *d)		/* after a source change, as the V4L2 docum
 	if (ioctl(d->fd, VIDIOC_G_FMT, &f) || ioctl(d->fd, VIDIOC_G_SELECTION, &s) || ioctl(d->fd, VIDIOC_G_CTRL, &c))
 		return say(d, "G_FMT/G_SELECTION/G_CTRL: %s", strerror(errno));
 	d->w = f.fmt.pix_mp.width; d->h = f.fmt.pix_mp.height; d->size = f.fmt.pix_mp.plane_fmt[0].sizeimage;
-	d->vw = s.r.width; d->vh = s.r.height;
+	d->vw = s.r.width; d->vh = s.r.height; d->vx = s.r.left; d->vy = s.r.top;
 	if (f.fmt.pix_mp.pixelformat != v4l2_fourcc('M', '2', '1', 'S') || f.fmt.pix_mp.num_planes != 1 || d->size < d->w * d->h * 3 / 2)
 		return say(d, "strange frame format");
 	if (buffers(d, CAP, c.value + 1 + d->hold))
@@ -165,6 +165,8 @@ static void dec_close(struct dec *d)
 
 static int cmd(struct dec *d, int c) { struct v4l2_decoder_cmd x = { .cmd = c }; return ioctl(d->fd, VIDIOC_DECODER_CMD, &x) ? -errno : 0; }
 
+static uint8_t header[64];	/* real H.264 headers behind each fake access unit */
+
 static int feed(struct dec *d, const struct fake_au *au)	/* 1: no room now */
 {
 	int i;
@@ -173,6 +175,7 @@ static int feed(struct dec *d, const struct fake_au *au)	/* 1: no room now */
 		return 1;
 	i = d->free_out[--d->nfree];
 	*(struct fake_au *)d->out[i].p = *au;
+	memcpy(d->out[i].p + sizeof(*au), header, sizeof(header));
 	return queue(d, OUT, i, 200, ts(au->id));
 }
 
@@ -521,6 +524,51 @@ static void t_unsupported(int keep)
 	dec_close(&d);
 }
 
+static int hbits;
+
+static void put(unsigned val, int num) { while (num--) { header[hbits / 8] |= ((val >> num) & 1) << (7 - hbits % 8); hbits++; } }
+static void ue(unsigned val) { int n = 31 - __builtin_clz(val + 1); put(0, n); put(val + 1, n + 1); }
+static void nal(int type) { hbits = (hbits + 7) / 8 * 8; put(0, 8); put(1, 24); put(0x60 | type, 8); }
+
+/* the parts of the headers that the driver reads itself: 1280x720, of it 1270x700 from (4, 4) */
+static void headers(int chroma, int groups, int slice)
+{
+	memset(header, 0, sizeof(header));
+	hbits = 0;
+	nal(7); put(100, 8); put(31, 24 - 8); ue(0); ue(chroma); ue(0); ue(0); put(0, 2);
+	ue(0); ue(2); ue(1); put(0, 1); ue(79); ue(44); put(1, 1); put(1, 1); put(1, 1); ue(2); ue(3); ue(2); ue(8); put(1, 2);
+	nal(8); ue(0); ue(0); put(0, 2); ue(groups); put(1, 1);
+	nal(5); ue(0); ue(slice); put(1, 1);
+}
+
+static void t_headers(void)
+{
+	static const struct { int chroma, groups, slice; const char *what; } bad[] = {
+		{ 0, 0, 7, "monochrome" }, { 2, 0, 7, "4:2:2" }, { 1, 1, 7, "slice groups" }, { 1, 0, 3, "SP slices" } };
+	struct dec d;
+	int n = make(A, 0, 20, 1270, 700), ok;
+
+	headers(1, 0, 7);
+	ok = !dec_open(&d, V4L2_PIX_FMT_H264, 1270, 700) && !stream(&d, OUT, 1) && !play(&d, A, n, 1) && !expect(&d, 0, 20, NULL, 0);
+	if (ok && (d.vx != 4 || d.vy != 4 || d.vw != 1270 || d.vh != 700)) {
+		say(&d, "visible part %ux%u at %d,%d", d.vw, d.vh, d.vx, d.vy);
+		ok = 0;
+	}
+	for (unsigned i = 0; ok && i < 4; i++) {
+		dec_close(&d);
+		headers(bad[i].chroma, bad[i].groups, bad[i].slice);
+		ok = !dec_open(&d, V4L2_PIX_FMT_H264, 1270, 700) && !stream(&d, OUT, 1);
+		if (ok && !(play(&d, A, n, 1) && d.err)) {
+			d.why[0] = 0;
+			say(&d, "%s: no error", bad[i].what);
+			ok = 0;
+		}
+	}
+	memset(header, 0, sizeof(header));
+	result(ok, "H.264 headers: cropping offset, and errors for what the chip does not have", &d);
+	dec_close(&d);
+}
+
 static void t_five(void)
 {
 	struct dec d[5];
@@ -665,6 +713,7 @@ int main(int c, char **v)
 		t_unsupported(0);
 		if (!ahead)
 			t_unsupported(1);
+		t_headers();
 		t_export();
 		t_five();
 	} else {

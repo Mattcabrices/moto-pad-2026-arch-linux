@@ -49,9 +49,9 @@ Tested on the tablet, 7.4 with this series, 2026-12-26:
   growing memory use
 - the 656 official conformance streams of fluster, by the md5 sums that
   come with them (JVT-AVC_V1, JVT-FR-EXT, JCT-VC-HEVC_V1,
-  VP9-TEST-VECTORS). 510 are exact, 4 of them in H.264 extended profile.
+  VP9-TEST-VECTORS). 511 are exact, 4 of them in H.264 extended profile.
   36 of other profiles (10 bit, 4:2:2, 4:4:4) end without a frame. 92 more
-  end with an error or without a frame, and 18 are not decoded right, see
+  end with an error or without a frame, and 12 are not decoded right, see
   below
 - 4:2:2, 4:4:4 and 10 bit end without a frame, and the next video works.
   The profile controls say what is supported
@@ -80,10 +80,10 @@ Not tested, not known:
 - conformance streams that end with an error: larger than 2560x1440 or
   smaller than 16 pixels; VP9 that starts with an intra-only frame, or has
   spatial layers; an HEVC stream with parameter sets that change (VPSSPSPPS_A)
-- H.264 with slice groups, two streams: cut into parts of a picture, and the
-  firmware keeps the frame buffer of each part. Once it has all of them,
-  nothing can go on. The driver sees that and ends the stream with an error
-  after a second
+- if the firmware keeps every frame buffer, nothing can go on. It did that with
+  slice groups, one buffer for each part of a picture, before the driver
+  refused them. The driver sees it and ends the stream with an error after a
+  second
 - VP9 with a new frame size that refers to frames of the old one: exact if
   the firmware asks for new buffers. If the new frame fits into the old
   buffers, it may go on in them with another layout instead. The driver
@@ -91,16 +91,18 @@ Not tested, not known:
   better way?
 - conformance streams with wrong output and no error, all from what the
   firmware reports or decodes, as far as we can tell:
-  - H.264: slice groups and SP slices (3 streams);
-    MR3, MR4 and MR5_TANDBERG; monochrome has no colour planes written;
-    the last 3 frames of CABASTBR3_Sony_B are not shown; the left and top
-    offset of the cropping window is missing (CVFC1)
+  - H.264: MR3, MR4 and MR5_TANDBERG; the last 3 frames of CABASTBR3_Sony_B
+    are not shown
   - HEVC: RPS_D and NUT_A have wrong or missing frames. Six streams show
     frames that should have been dropped (no_output_of_prior_pics_flag and
     the like), all others in them are right
-- the firmware skips H.264 and HEVC in 4:2:2 and 4:4:4 without an error, so
-  such a stream ends without a source change event
+- the firmware skips HEVC in 4:2:2 and 4:4:4 without an error, so such a
+  stream ends without a source change event
 
+- for H.264 the driver looks at the parameter sets and the first slice header
+  itself (mtk_vcp_vdec_h264.c). The firmware decodes slice groups, SP slices
+  and monochrome wrongly without an error, so these are refused now, and it
+  leaves out the left and top offset of the cropping window
 - the firmware rounds odd VP9 sizes up, so the driver reads the size from the
   frame header. A frame that takes its size from a reference keeps the last
   one that was read
