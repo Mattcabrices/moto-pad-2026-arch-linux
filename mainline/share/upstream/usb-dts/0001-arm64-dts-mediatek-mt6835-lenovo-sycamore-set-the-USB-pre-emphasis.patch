@@ -21,6 +21,7 @@ compile-tested only.
 
 Written with Claude (Anthropic), which also wrote this changelog.
 
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
 Signed-off-by: Matt Cabrices <mattcabrices@gmail.com>
 ---
  arch/arm64/boot/dts/mediatek/mt6835-lenovo-sycamore.dts | 1 +

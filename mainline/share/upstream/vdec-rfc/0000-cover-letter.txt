@@ -1,4 +1,5 @@
 Subject: [RFC PATCH 00/11] media: mediatek: Hardware video decoder for MT6835
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
 
 DRAFT, not sent to the mailing lists. No Signed-off-by yet.
 

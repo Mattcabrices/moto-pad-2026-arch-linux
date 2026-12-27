@@ -30,6 +30,7 @@ changelog.
 
 Fixes: b07eba71a512 ("iommu/mediatek: Fix share pgtable for iova over 4GB")
 Cc: stable@vger.kernel.org
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
  drivers/iommu/mtk_iommu.c | 75 ++++++++++++++++++---------------------
  1 file changed, 34 insertions(+), 41 deletions(-)

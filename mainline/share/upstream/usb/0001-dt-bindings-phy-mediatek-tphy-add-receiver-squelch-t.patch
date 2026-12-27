@@ -13,6 +13,7 @@ Add a property for it.
 Written with Claude (Anthropic), which also wrote this changelog, and
 reviewed with Gemini 4 Neon (Google).
 
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
 Signed-off-by: Matt Cabrices <mattcabrices@gmail.com>
 ---
  Documentation/devicetree/bindings/phy/mediatek,tphy.yaml | 8 ++++++++

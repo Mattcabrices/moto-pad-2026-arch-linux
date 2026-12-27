@@ -23,14 +23,16 @@ or its probe fails.
 
 Found by unloading and loading a video decoder driver, still out of tree,
 that registers such devices, under QEMU with KASAN. With this change the
-report is gone, and the driver can be reloaded on an MT6835 tablet. The
-path of the failed probe was only tested under QEMU.
+report is gone, and the driver can be reloaded on an MT6835 tablet, which
+runs Haipeng Lin's port of mainline. The path of the failed probe was only
+tested under QEMU.
 
 Found and written with Claude (Anthropic), which also wrote this
 changelog.
 
 Fixes: 0df4fabe208d ("iommu/mediatek: Add mt8173 IOMMU driver")
 Cc: stable@vger.kernel.org
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
  drivers/iommu/mtk_iommu.c | 13 ++++++++++++-
  1 file changed, 12 insertions(+), 1 deletion(-)

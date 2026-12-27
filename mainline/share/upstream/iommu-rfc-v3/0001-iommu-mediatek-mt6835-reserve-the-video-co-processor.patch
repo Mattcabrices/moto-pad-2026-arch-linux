@@ -16,6 +16,8 @@ Haipeng Lin pointed this out in the review of the first version.
 
 Written with Claude (Anthropic), which also wrote this changelog, and
 reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
+
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
  drivers/iommu/mtk_iommu.c | 19 +++++++++++++++++--
  1 file changed, 17 insertions(+), 2 deletions(-)

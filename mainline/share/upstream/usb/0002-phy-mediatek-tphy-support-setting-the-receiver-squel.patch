@@ -18,6 +18,7 @@ work, while pre-emphasis alone does with the default threshold of 2.
 Written with Claude (Anthropic), which also wrote this changelog, and
 reviewed with Gemini 4 Neon (Google).
 
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
 Signed-off-by: Matt Cabrices <mattcabrices@gmail.com>
 ---
  drivers/phy/mediatek/phy-mtk-tphy.c | 7 +++++++
