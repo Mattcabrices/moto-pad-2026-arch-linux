@@ -1,4 +1,4 @@
-From cc8ede71d166cb67c7a6af826ea8b89239978c85 Mon Sep 17 00:00:00 2001
+From 6126001fc4e877bc7022a1b5e7eef182d5d0b2f7 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 20:25:54 -0500
 Subject: [RFC PATCH 04/11] dt-bindings: remoteproc: mediatek: Add the MT6835
@@ -13,17 +13,17 @@ Sol (OpenAI) and Gemini 4 Neon (Google) reviewed an earlier version.
 
 Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
- .../remoteproc/mediatek,mt6835-vcp.yaml       | 81 +++++++++++++++++++
+ .../remoteproc/mediatek,mt6835-vcp.yaml       | 75 +++++++++++++++++++
  .../memory/mediatek,mt6835-memory-port.h      | 15 ++++
- 2 files changed, 96 insertions(+)
+ 2 files changed, 90 insertions(+)
  create mode 100644 Documentation/devicetree/bindings/remoteproc/mediatek,mt6835-vcp.yaml
 
 diff --git a/Documentation/devicetree/bindings/remoteproc/mediatek,mt6835-vcp.yaml b/Documentation/devicetree/bindings/remoteproc/mediatek,mt6835-vcp.yaml
 new file mode 100644
-index 0000000..390d3c9
+index 0000000..d3850ba
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/remoteproc/mediatek,mt6835-vcp.yaml
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,75 @@
 +# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 +%YAML 1.2
 +---
@@ -56,12 +56,6 @@ index 0000000..390d3c9
 +      - const: core
 +
 +  clocks:
-+    maxItems: 1
-+
-+  assigned-clocks:
-+    maxItems: 1
-+
-+  assigned-clock-parents:
 +    maxItems: 1
 +
 +  power-domains:

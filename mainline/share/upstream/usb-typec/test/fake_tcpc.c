@@ -7,12 +7,12 @@
 #include <linux/usb/pd.h>
 #include <linux/usb/tcpm.h>
 
-static struct { struct tcpc_dev tcpc; struct tcpm_port *port; enum typec_cc_status cc; bool vbus; atomic_t calls; u32 ma; ktime_t at; } f;
+static struct { struct tcpc_dev tcpc; struct tcpm_port *port; enum typec_cc_status cc, cc2; bool vbus; atomic_t calls; u32 ma; ktime_t at; } f;
 
 static int f_ok(struct tcpc_dev *d) { return 0; }
 static int f_get_vbus(struct tcpc_dev *d) { return f.vbus; }
 static int f_set_cc(struct tcpc_dev *d, enum typec_cc_status cc) { return 0; }
-static int f_get_cc(struct tcpc_dev *d, enum typec_cc_status *a, enum typec_cc_status *b) { *a = f.cc; *b = TYPEC_CC_OPEN; return 0; }
+static int f_get_cc(struct tcpc_dev *d, enum typec_cc_status *a, enum typec_cc_status *b) { *a = f.cc; *b = f.cc2; return 0; }
 static int f_pol(struct tcpc_dev *d, enum typec_cc_polarity p) { return 0; }
 static int f_bool(struct tcpc_dev *d, bool on) { return 0; }
 static int f_vbus(struct tcpc_dev *d, bool on, bool charge) { return 0; }
@@ -44,10 +44,18 @@ static int __init t_init(void)
 	for (i = 0; i < 20; i++) { rp(TYPEC_CC_RP_1_5); usleep_range(1000, 1200); rp(TYPEC_CC_RP_3_0); msleep(50); }
 	check("20 dips of 1 ms are ignored", f.ma == 3000 && !atomic_read(&f.calls));
 	t = ktime_get(); rp(TYPEC_CC_RP_1_5); msleep(100); ms = ktime_ms_delta(f.at, t);
-	pr_info("tcpm-test: %s drop seen after %lld ms\n", ms >= 0 && ms < 60 ? "PASS" : "FAIL", ms); check("lasting drop to 1.5 A", f.ma == 1500 && atomic_read(&f.calls) == 1);
+	pr_info("tcpm-test: %s drop seen after %lld ms\n", ms >= 10 && ms < 30 ? "PASS" : "FAIL", ms); check("lasting drop to 1.5 A", f.ma == 1500 && atomic_read(&f.calls) == 1);
 	rp(TYPEC_CC_RP_3_0); msleep(100); check("lasting rise to 3 A", f.ma == 3000 && atomic_read(&f.calls) == 1);
 	for (i = 0; i < 101; i++) { rp(i & 1 ? TYPEC_CC_RP_3_0 : TYPEC_CC_RP_1_5); usleep_range(3000, 3300); }
 	msleep(100); check("300 ms of flapping, then 1.5 A", f.ma == 1500 && atomic_read(&f.calls) == 1);
+	/* the source leaves 3 A for good, but does not settle on one of the lower values; then the same with changes on the unused pin */
+	rp(TYPEC_CC_RP_3_0); msleep(100); t = ktime_get(); ms = -1;
+	for (i = 0; i < 100; i++) { rp(i & 1 ? TYPEC_CC_RP_DEF : TYPEC_CC_RP_1_5); usleep_range(3000, 3300); if (ms < 0 && f.ma < 3000) ms = ktime_ms_delta(ktime_get(), t); }
+	pr_info("tcpm-test: below 3 A after %lld ms\n", ms); check("flapping between lower values", ms >= 10 && ms < 30);
+	rp(TYPEC_CC_RP_3_0); msleep(100); t = ktime_get(); ms = -1;
+	for (i = 0; i < 100; i++) { f.cc2 = i & 1 ? TYPEC_CC_RP_DEF : TYPEC_CC_OPEN; rp(TYPEC_CC_RP_1_5); usleep_range(3000, 3300); if (ms < 0 && f.ma < 3000) ms = ktime_ms_delta(ktime_get(), t); }
+	f.cc2 = TYPEC_CC_OPEN; rp(TYPEC_CC_RP_1_5); msleep(50); pr_info("tcpm-test: below 3 A after %lld ms\n", ms); check("drop with changes on the unused pin", ms >= 10 && ms < 30 && f.ma == 1500);
+	atomic_set(&f.calls, 0);
 	{ int missed = 0; for (i = 0; i < 200; i++) { enum typec_cc_status c = i & 1 ? TYPEC_CC_RP_1_5 : TYPEC_CC_RP_3_0; rp(c); msleep(30); missed += f.ma != (i & 1 ? 1500 : 3000); }
 	msleep(50); pr_info("tcpm-test: %d missed\n", missed); check("200 lasting changes, none missed", !missed && atomic_read(&f.calls) == 200); }
 	rp(TYPEC_CC_RP_3_0); usleep_range(3000, 3300); f.vbus = false; rp(TYPEC_CC_OPEN); tcpm_vbus_change(f.port); msleep(500); check("unplugged right after a change", f.ma == 0);

@@ -27,7 +27,7 @@ struct dec {
 	int fd, nout, ncap, cap_on, out_on, change, last, eos, err, bad_out, restarts;
 	struct map out[MAXB], cap[MAXB];
 	int free_out[MAXB], nfree;
-	int paused;
+	int paused, resume, resumes;		/* resume: go on with the same frame buffers if they fit */
 	int held[MAXB], nheld, hold;		/* frames the "player" still shows */
 	unsigned w, h, vw, vh, size; int vx, vy;
 	int got[MAXF], ngot, min_id;		/* min_id: ids below are from before a seek */
@@ -181,6 +181,26 @@ static int feed(struct dec *d, const struct fake_au *au)	/* 1: no room now */
 	return queue(d, OUT, i, 200, ts(au->id));
 }
 
+static int cap_resume(struct dec *d)		/* 0: did not fit */
+{
+	struct v4l2_format f = { .type = CAP };
+	struct v4l2_selection s = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .target = V4L2_SEL_TGT_COMPOSE };
+	struct v4l2_control c = { .id = V4L2_CID_MIN_BUFFERS_FOR_CAPTURE };
+	int r;
+
+	if (ioctl(d->fd, VIDIOC_G_FMT, &f) || ioctl(d->fd, VIDIOC_G_SELECTION, &s) || ioctl(d->fd, VIDIOC_G_CTRL, &c))
+		return say(d, "G_FMT/G_SELECTION/G_CTRL: %s", strerror(errno));
+	if (!d->ncap || c.value > d->ncap || f.fmt.pix_mp.plane_fmt[0].sizeimage > d->cap[0].len)
+		return 0;
+	d->w = f.fmt.pix_mp.width; d->h = f.fmt.pix_mp.height; d->size = f.fmt.pix_mp.plane_fmt[0].sizeimage;
+	d->vw = s.r.width; d->vh = s.r.height; d->vx = s.r.left; d->vy = s.r.top;
+	d->change = d->last = 0;
+	d->restarts++;
+	d->resumes++;
+	r = cmd(d, V4L2_DEC_CMD_START);
+	return r ? say(d, "START after a new format: %s", strerror(-r)) : 1;
+}
+
 static int events(struct dec *d)
 {
 	struct v4l2_event e;
@@ -256,6 +276,12 @@ static int step(struct dec *d, int wait_ms)
 		}
 	}
 	events(d);
+	if (d->change && !d->paused && d->last && d->cap_on && d->resume) {
+		int r = cap_resume(d);
+
+		if (r)
+			return r < 0 ? r : 0;
+	}
 	if (d->change && !d->paused && (d->last || !d->cap_on))
 		return cap_start(d);
 	return 0;
@@ -498,8 +524,8 @@ static void t_damaged(int ahead)
 	A[15].flags |= FAKE_NO_OUTPUT;
 	A[16].flags |= FAKE_NO_OUTPUT;
 	A[30].flags |= FAKE_BROKEN;
-	if (!ahead)
-		A[21].flags |= FAKE_MORE;
+	for (int i = 21; !ahead && i < 60; i += 5)	/* more than there are bitstream buffers: none may get lost */
+		A[i].flags |= FAKE_MORE;
 	ok = ok && !stream(&d, OUT, 1) && !play(&d, A, n, 1) && !expect(&d, 3, 60, A, n);
 	if (ok && d.bad_out != 2)
 		ok = say(&d, "%d buffers marked as damaged", d.bad_out) + 1;
@@ -561,6 +587,13 @@ static void t_headers(void)
 	if (ok && (d.vx != 4 || d.vy != 4 || d.vw != 1270 || d.vh != 700)) {
 		say(&d, "visible part %ux%u at %d,%d", d.vw, d.vh, d.vx, d.vy);
 		ok = 0;
+	}
+	for (int i = 0; ok && i < 2; i++) {
+		struct v4l2_selection s = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .target = i ? V4L2_SEL_TGT_CROP_BOUNDS : V4L2_SEL_TGT_COMPOSE_BOUNDS };
+
+		ok = !ioctl(d.fd, VIDIOC_G_SELECTION, &s) && s.r.width == d.w && s.r.height == d.h;
+		if (!ok)
+			say(&d, "bounds %d: %ux%u", i, s.r.width, s.r.height);
 	}
 	for (unsigned i = 0; ok && i < 4; i++) {
 		dec_close(&d);
@@ -630,6 +663,50 @@ static void t_crop(int hevc)
 	crop_from = 0;
 	memset(header, 0, sizeof(header));
 	result(ok, hevc ? "HEVC: only the visible part changes" : "H.264: only the visible part changes", &d);
+	dec_close(&d);
+}
+
+static void t_resume(void)	/* a new format in the old frame buffers: V4L2_DEC_CMD_START alone goes on */
+{
+	static const unsigned s[5][2] = { { 1920, 1080 }, { 1280, 720 }, { 640, 360 }, { 1920, 1080 }, { 176, 144 } };
+	struct dec d;
+	int n = 0, ok = !dec_open(&d, V4L2_PIX_FMT_VP9, 1920, 1080);
+
+	for (int i = 0; i < 5; i++)
+		n += make(A + n, i * 7, 7, s[i][0], s[i][1]);
+	d.hold = d.resume = 1;
+	ok = ok && !stream(&d, OUT, 1) && !play(&d, A, n, 1) && !expect(&d, 0, 35, NULL, 0);
+	if (ok && (d.restarts != 5 || d.resumes != 4))
+		ok = say(&d, "%d formats, %d in the old buffers", d.restarts, d.resumes) + 1;
+	result(ok, "new sizes in the old frame buffers", &d);
+	dec_close(&d);
+}
+
+static void t_abort(void)	/* STREAMOFF of the frames ends a drain that waits for them */
+{
+	struct dec d;
+	int n = make(A, 0, 40, 1280, 720), i = 0, r, ok = !dec_open(&d, V4L2_PIX_FMT_H264, 1280, 720);
+
+	ok = ok && !stream(&d, OUT, 1) && !play(&d, A, 4, 0) && d.cap_on;
+	d.paused = 1;
+	for (double end = now() + 0.7; ok && now() < end;) {
+		while (4 + i < n && !(r = feed(&d, &A[4 + i])))
+			i++;
+		ok = !step(&d, 20);
+	}
+	r = ok ? cmd(&d, V4L2_DEC_CMD_STOP) : 0;
+	ok = ok && !r && cmd(&d, V4L2_DEC_CMD_STOP) == -EBUSY && !stream(&d, CAP, 0);
+	if (ok && ((r = cmd(&d, V4L2_DEC_CMD_START)) || (r = cmd(&d, V4L2_DEC_CMD_STOP))))
+		ok = say(&d, "command after the drain was stopped: %s", strerror(-r)) + 1;
+	say(&d, "not as planned");
+	if (ok) {
+		d.why[0] = 0;
+		d.paused = d.last = d.ngot = 0;
+		d.min_id = 1000;
+		n = make(A, 1000, 20, 1280, 720);
+		ok = !stream(&d, OUT, 0) && !cap_start(&d) && !stream(&d, OUT, 1) && !play(&d, A, n, 1) && !expect(&d, 1000, 20, NULL, 0);
+	}
+	result(ok, "a drain that is given up", &d);
 	dec_close(&d);
 }
 
@@ -780,6 +857,8 @@ int main(int c, char **v)
 		t_headers();
 		t_crop(0);
 		t_crop(1);
+		t_resume();
+		t_abort();
 		t_export();
 		t_five();
 	} else {

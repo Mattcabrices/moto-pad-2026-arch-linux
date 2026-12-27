@@ -1,4 +1,4 @@
-From 1652ed9941ec57cd0810d4ec935068376e8fc88b Mon Sep 17 00:00:00 2001
+From 3d023791447f873a6a974fe8bc102582870d26b3 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sun, 27 Dec 2026 13:10:24 -0500
 Subject: [PATCH] usb: typec: tcpm: Wait for a stable Rp before changing the
@@ -17,28 +17,34 @@ each time:
   [ 1444.966213] CC1: 4 -> 5, CC2: 0 -> 0 [state SNK_READY, polarity 0, connected]
   [ 1444.966217] Setting voltage/current limit 5000 mV 3000 mA
 
-On an MT6835 tablet with a wall charger, that is about 12 changes of the
+On an MT6835 tablet with such a charger, that is about 12 changes of the
 charger's input limit per second, for as long as it is plugged in.
 
 The Type-C specification lets a sink wait for tRpValueChange, 10 to 20 ms,
-before it takes a new value as a change. Do that, and only set the limit if
-it is another one than before.
+before it takes a new value as a change. Do that: start a timer when the
+advertised current is no longer the one in use, and stop it when the source
+is back at that one. Further changes do not restart the timer, so a source
+that keeps changing between lower values cannot delay the reaction beyond
+tSinkAdj (60 ms).
 
 Tested under QEMU with KASAN and lockdep, with a pretend port controller:
-changes of 1 ms are ignored, lasting ones are applied after 15 to 16 ms.
+changes of 1 ms are ignored, lasting ones are applied after 15 to 16 ms,
+and a source that flaps between lower values is followed within 20 ms.
 Not tested on hardware yet.
 
 Written with Claude (Anthropic), which also wrote this changelog.
+Reviewed with Gemini (Google), which found that an earlier version could
+put off a lower limit for as long as the source kept changing its Rp.
 
 Fixes: f0690a25a140 ("staging: typec: USB Type-C Port Manager (tcpm)")
 Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
- drivers/usb/typec/tcpm/tcpm.c | 42 ++++++++++++++++++++++++++++++++---
+ drivers/usb/typec/tcpm/tcpm.c | 49 ++++++++++++++++++++++++++++++++---
  include/linux/usb/pd.h        |  1 +
- 2 files changed, 40 insertions(+), 3 deletions(-)
+ 2 files changed, 47 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/usb/typec/tcpm/tcpm.c b/drivers/usb/typec/tcpm/tcpm.c
-index d839695..24fd51f 100644
+index d839695..d8d6d0f 100644
 --- a/drivers/usb/typec/tcpm/tcpm.c
 +++ b/drivers/usb/typec/tcpm/tcpm.c
 @@ -542,6 +542,8 @@ struct tcpm_port {
@@ -50,35 +56,49 @@ index d839695..24fd51f 100644
  	struct hrtimer vdm_discovery_timer;
  	struct kthread_work vdm_discovery_work;
  	bool vdm_discovery_armed;
-@@ -6739,9 +6741,8 @@ static void _tcpm_cc_change(struct tcpm_port *port, enum typec_cc_status cc1,
+@@ -6626,6 +6628,20 @@ done:
+ 	mutex_unlock(&port->lock);
+ }
+ 
++/*
++ * Wait for tRpValueChange before following the source: one that supports PD 3.x switches to 1.5 A
++ * for each message it sends. The time runs from when the source left the value in use, so that a
++ * source that keeps changing between lower values does not put it off.
++ */
++static void tcpm_rp_value_changed(struct tcpm_port *port)
++{
++	if (tcpm_get_current_limit(port) == port->current_limit)
++		hrtimer_cancel(&port->rp_value_timer);
++	else if (!hrtimer_active(&port->rp_value_timer))
++		hrtimer_start(&port->rp_value_timer, ms_to_ktime(PD_T_RP_VALUE_CHANGE),
++			      HRTIMER_MODE_REL);
++}
++
+ static void _tcpm_cc_change(struct tcpm_port *port, enum typec_cc_status cc1,
+ 			    enum typec_cc_status cc2)
+ {
+@@ -6739,9 +6755,7 @@ static void _tcpm_cc_change(struct tcpm_port *port, enum typec_cc_status cc1,
  			tcpm_set_state(port, unattached_state(port), 0);
  		else if (!port->pd_capable &&
  			 (cc1 != old_cc1 || cc2 != old_cc2))
 -			tcpm_set_current_limit(port,
 -					       tcpm_get_current_limit(port),
 -					       5000);
-+			hrtimer_start(&port->rp_value_timer,
-+				      ms_to_ktime(PD_T_RP_VALUE_CHANGE), HRTIMER_MODE_REL);
++			tcpm_rp_value_changed(port);
  		break;
  
  	case AUDIO_ACC_ATTACHED:
-@@ -7330,6 +7331,28 @@ unlock:
+@@ -7330,6 +7344,22 @@ unlock:
  	mutex_unlock(&port->lock);
  }
  
-+/*
-+ * The current that the source advertises did not change for tRpValueChange. Shorter changes are
-+ * not meant for us: a source that supports PD 3.x switches to 1.5 A for each message it sends.
-+ */
 +static void tcpm_rp_value_work(struct kthread_work *work)
 +{
 +	struct tcpm_port *port = container_of(work, struct tcpm_port, rp_value_work);
 +	u32 limit;
 +
 +	mutex_lock(&port->lock);
-+	/* Restarted in the meantime? Then the value is not stable yet. */
-+	if (port->state != SNK_READY || port->pd_capable || tcpm_port_is_disconnected(port) ||
-+	    hrtimer_is_queued(&port->rp_value_timer))
++	if (port->state != SNK_READY || port->pd_capable || tcpm_port_is_disconnected(port))
 +		goto unlock;
 +
 +	limit = tcpm_get_current_limit(port);
@@ -91,7 +111,7 @@ index d839695..24fd51f 100644
  static void tcpm_vdm_discovery_work(struct kthread_work *work)
  {
  	struct tcpm_port *port = container_of(work, struct tcpm_port, vdm_discovery_work);
-@@ -8916,6 +8939,15 @@ static enum hrtimer_restart enable_frs_timer_handler(struct hrtimer *timer)
+@@ -8916,6 +8946,15 @@ static enum hrtimer_restart enable_frs_timer_handler(struct hrtimer *timer)
  	return HRTIMER_NORESTART;
  }
  
@@ -107,7 +127,7 @@ index d839695..24fd51f 100644
  static enum hrtimer_restart vdm_discovery_timer_handler(struct hrtimer *timer)
  {
  	struct tcpm_port *port = container_of(timer, struct tcpm_port, vdm_discovery_timer);
-@@ -8956,12 +8988,15 @@ struct tcpm_port *tcpm_register_port(struct device *dev, struct tcpc_dev *tcpc)
+@@ -8956,12 +8995,15 @@ struct tcpm_port *tcpm_register_port(struct device *dev, struct tcpc_dev *tcpc)
  	kthread_init_work(&port->event_work, tcpm_pd_event_handler);
  	kthread_init_work(&port->enable_frs, tcpm_enable_frs_work);
  	kthread_init_work(&port->vdm_discovery_work, tcpm_vdm_discovery_work);
@@ -123,7 +143,7 @@ index d839695..24fd51f 100644
  	hrtimer_setup(&port->vdm_discovery_timer, vdm_discovery_timer_handler, CLOCK_MONOTONIC,
  		      HRTIMER_MODE_REL);
  
-@@ -9053,6 +9088,7 @@ EXPORT_SYMBOL_GPL(tcpm_register_port);
+@@ -9053,6 +9095,7 @@ EXPORT_SYMBOL_GPL(tcpm_register_port);
  static void tcpm_cancel_timers(struct tcpm_port *port)
  {
  	hrtimer_cancel(&port->vdm_discovery_timer);

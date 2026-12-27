@@ -15,11 +15,12 @@ pin. About every 170 ms, the pin says 1.5 A for about 1 ms and then 3 A again. T
 **Why, most likely.** A PD 3.x charger switches to 1.5 A while it sends a message, and it keeps offering its voltages because nobody answers.
 The USB Type-C specification lets a sink wait 10 to 20 ms (tRpValueChange) before it believes such a change. Mainline's `tcpm.c` does not wait.
 
-**Effect.** The limit in the charger chip is rewritten about 12 times a second. The tablet did run from this charger. Whether the battery charges
-more slowly is not measured yet: it was at 75 %, where our 4.2 V limit already stops the charging.
+**Effect.** The limit in the charger chip is rewritten about 12 times a second. The tablet did run from this charger. The battery does charge meanwhile: with
++1.3 A at 70 %, less as it comes near our 4.2 V limit. Whether it would charge faster without the flipping is not known.
 
-**The fix** (`0001-*.patch`, for the USB development tree; not sent, not signed off). The kernel waits 15 ms, and only follows if the value is
-still there and differs from the limit in use. No fix for this was found among the recent patches for `tcpm.c` on linux-usb (2026-12-27).
+**The fix** (`0001-*.patch`, for the USB development tree; not sent, not signed off). The kernel waits 15 ms, and only follows if the advertised
+current is still different from the limit in use. The wait starts when the value leaves that limit. Further changes do not start it again, so a source
+that keeps changing cannot put off a lower limit. No fix for this was found among the recent patches for `tcpm.c` on linux-usb (2026-12-27).
 
 **Tests**, in an emulator with KASAN and lockdep, with a pretend port controller (`test/fake_tcpc.c`):
 
@@ -29,6 +30,11 @@ still there and differs from the limit in use. No fix for this was found among t
 | 300 ms of flapping, then 1.5 A | 101 changes | 1 change |
 | A lasting change | at once | after 15 to 16 ms |
 | 200 lasting changes, 30 ms each | all followed | all followed |
+| Goes on switching between two lower values | not run: it follows each change | followed within 20 ms |
+| Lower value, while the unused CC pin keeps changing | not run: it follows each change | followed within 20 ms |
 | Unplugged, or driver removed, right after a change | fine | fine |
+
+The two rows about sources that keep changing are there because the first version of this fix (published here earlier on 2026-12-27) failed them: it started
+the wait again at each change, and never followed the lower limit. Gemini 4 Neon (Google) found that in a review.
 
 Not tested on the tablet yet: `tcpm.c` is built into its kernel, so that needs a new boot image.

@@ -111,6 +111,8 @@ features() {
 		if [ -z "$q" ] || [[ $q == OK* ]]; then echo "FAIL $c $n: not refused: ${q:-hangs}"; bad=1; else echo "PASS $c $n: refused: $q"; fi
 		t "after $n" $c feat/$c-plain
 	done <<< "$FEATURES"
+	# The firmware wants hidden frames twice. If a bitstream buffer gets lost each time, this runs out of them.
+	x=feat/vp9-altref; [ ! -s $x ] || [[ " $* " != *" vp9 "* ]] || { t "hidden frames, 8 videos" vp9 $x $x $x $x $x $x $x $x; t "hidden frames and seeks" vp9 $x@7! $x@18! $x@19= $x@20! $x@33! $x@2! $x $x; }
 }
 FEATURES='
 ok h264 plain 640x480 bframes=2

@@ -1,7 +1,7 @@
-From 1a9039704cac6165ad1fe52f809e94245493678b Mon Sep 17 00:00:00 2001
+From 41c170740b4e825de48041283e798542207fb5e3 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 20:25:55 -0500
-Subject: [RFC PATCH 08/11] dt-bindings: media: mediatek: Add the MT6835 video
+Subject: [RFC PATCH 08/11] media: dt-bindings: mediatek: Add the MT6835 video
  decoder
 
 Add a binding for the video decoder of the MT6835, which is programmed by
@@ -17,16 +17,16 @@ Sol (OpenAI) and Gemini 4 Neon (Google) reviewed an earlier version.
 
 Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
- .../media/mediatek,mt6835-vcodec-dec.yaml     | 103 ++++++++++++++++++
- 1 file changed, 103 insertions(+)
+ .../media/mediatek,mt6835-vcodec-dec.yaml     | 111 ++++++++++++++++++
+ 1 file changed, 111 insertions(+)
  create mode 100644 Documentation/devicetree/bindings/media/mediatek,mt6835-vcodec-dec.yaml
 
 diff --git a/Documentation/devicetree/bindings/media/mediatek,mt6835-vcodec-dec.yaml b/Documentation/devicetree/bindings/media/mediatek,mt6835-vcodec-dec.yaml
 new file mode 100644
-index 0000000..24b9ad5
+index 0000000..293d192
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/media/mediatek,mt6835-vcodec-dec.yaml
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,111 @@
 +# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 +%YAML 1.2
 +---
@@ -55,12 +55,6 @@ index 0000000..24b9ad5
 +  clocks:
 +    maxItems: 1
 +
-+  assigned-clocks:
-+    maxItems: 1
-+
-+  assigned-clock-parents:
-+    maxItems: 1
-+
 +  power-domains:
 +    maxItems: 1
 +
@@ -73,12 +67,26 @@ index 0000000..24b9ad5
 +    $ref: /schemas/types.yaml#/definitions/phandle
 +    description: The VCP that runs the firmware.
 +
-+patternProperties:
-+  "^(bitstream|work-memory)$":
++  bitstream:
 +    type: object
 +    description:
-+      The firmware reaches the bitstream, and the memory it works in, through
-+      IOMMU ports of their own, each with a fixed range of addresses.
++      The IOMMU port through which the firmware reads the bitstream. It has a
++      fixed range of addresses.
++
++    properties:
++      iommus:
++        maxItems: 1
++
++    required:
++      - iommus
++
++    additionalProperties: false
++
++  work-memory:
++    type: object
++    description:
++      The IOMMU port for the memory that the firmware works in. It has a fixed
++      range of addresses.
 +
 +    properties:
 +      iommus:

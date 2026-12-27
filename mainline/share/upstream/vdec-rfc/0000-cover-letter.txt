@@ -18,7 +18,8 @@ It builds on the MT6835 port by Haipeng Lin, who also reviewed the IOMMU
 patches that it needs.
 
 Written with Claude (Anthropic). GPT 6.2 Sol (OpenAI) and Gemini 4 Neon
-(Google) reviewed an earlier version. The message layouts and the order of
+(Google) reviewed earlier versions; what Gemini found in the version of
+2026-12-27 is fixed in this one or listed below. The message layouts and the order of
 the start-up steps come from MediaTek's published GPL kernel source and from
 the type information (BTF) in the tablet's stock decoder module, the clock
 gates from the tables in the stock clock module. How the co-processor
@@ -77,6 +78,8 @@ IOMMU and SMI drivers, on a model that loses its registers with the power
 domain.
 
 Not tested, not known:
+- the last small changes to patches 7 and 11 (review comments of 2026-12-27)
+  have run in QEMU or were only built; the tablet needs a new kernel for them
 - long sleep, and more than an hour of decoding
 - whether saving and restoring the secure IOMMU banks (patch 6) is needed:
   the firmware accepts the calls, but the VCP's power domain, which stays
@@ -112,6 +115,10 @@ Not tested, not known:
   sequence has another visible part in frame buffers of the same size. The
   driver sends the source change event for that itself, before it decodes the
   first new frame
+- a buffer with parameter sets only, and new ones in the next: two source
+  change events can come where one would do
+- H.264: SP and SI slices are refused if the first slice of a frame is one,
+  not if only a later one is
 - MPEG-4 and H.263: the driver does not read their headers, so there it does
   not notice another visible part in buffers of the same size
 - the firmware rounds odd VP9 sizes up, so the driver reads the size from the
@@ -127,6 +134,9 @@ Questions:
 - V4L2_DEC_CMD_STOP also drains while the capture queue does not stream
   yet. The documentation says it should do nothing then, but FFmpeg can
   send it that early for a very short file. Which one is right?
+
+- The two IOMMU ports of the decoder are child nodes, because each has its
+  own address range. Is there a better way to describe that?
 
 [1] linux-media, "MT6983 VCP", patchwork series 1241797
 [2] patchwork series 1241711

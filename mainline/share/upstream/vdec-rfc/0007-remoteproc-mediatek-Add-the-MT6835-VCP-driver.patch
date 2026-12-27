@@ -1,4 +1,4 @@
-From ae97970c56643d3c9722d761e73b015500e78697 Mon Sep 17 00:00:00 2001
+From 2035cec894c061a571f2bdd761958739707c0f16 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 20:25:55 -0500
 Subject: [RFC PATCH 07/11] remoteproc: mediatek: Add the MT6835 VCP driver
@@ -65,7 +65,7 @@ index 689686d..b8ccc51 100644
  obj-$(CONFIG_DA8XX_REMOTEPROC)		+= da8xx_remoteproc.o
 diff --git a/drivers/remoteproc/mtk_vcp.c b/drivers/remoteproc/mtk_vcp.c
 new file mode 100644
-index 0000000..cea00d2
+index 0000000..917e086
 --- /dev/null
 +++ b/drivers/remoteproc/mtk_vcp.c
 @@ -0,0 +1,698 @@
@@ -265,7 +265,7 @@ index 0000000..cea00d2
 +		mbox->client.dev = vcp->dev;
 +		mbox->client.rx_callback = mtk_vcp_rx_callback;
 +		mbox->client.tx_done = mtk_vcp_tx_done;
-+		init_completion(&mbox->idle);
++		reinit_completion(&mbox->idle);
 +		complete(&mbox->idle);
 +
 +		chan = mbox_request_channel(&mbox->client, i);
@@ -692,10 +692,10 @@ index 0000000..cea00d2
 +	 * stays on while this device sleeps, and while the system sleeps. Only the domain: the
 +	 * suppliers of this device, like the IOMMU, may sleep whenever the core is stopped.
 +	 */
-+	dev_pm_syscore_device(dev, true);
 +	ret = dev_pm_genpd_rpm_always_on(dev, true);
 +	if (ret)
 +		return dev_err_probe(dev, ret, "power domain\n");
++	dev_pm_syscore_device(dev, true);
 +	ret = devm_add_action_or_reset(dev, mtk_vcp_release_power, dev);
 +	if (ret)
 +		return ret;

@@ -78,6 +78,7 @@ struct slot {
 	int nq, ngiven, drain;		/* drain: 1 + type */
 	u64 ref[2];
 	bool more;
+	u64 more_bs;
 };
 
 static struct fake {
@@ -329,17 +330,20 @@ static void start(struct slot *s, struct vdec_start *m)
 		;	/* the driver never hears of this frame again */
 	} else if ((au.flags & FAKE_MORE) && !s->more) {	/* keeps this frame as a reference and wants another */
 		s->more = true;
+		s->more_bs = v->dec.bs;
 		s->pic[v->dec.fb - 1] = (struct pic){ .fb = v->dec.fb, .y = v->dec.fb_dma[0], .id = 7, .used = true, .shown = true };
 		*(u64 *)bus(WIN_FRAMES, v->dec.fb_dma[0]) = 7;
 		v->dec.changed = VDEC_CHG_MORE_FRAMES;
 	} else {
+		if (s->more)
+			v->dec.bs = s->more_bs;		/* like the real one: returned once, as it came first */
 		s->more = false;
 		if (!decode(s, &au, v->dec.timestamp, v->dec.fb, v->dec.fb_dma[0], 0, v->pic.fb_sz[0]))
 			return;
 	}
 	if (crop && !v->dec.changed)
 		v->dec.changed = VDEC_CHG_CROP;
-	if (!run)
+	if (!run && v->dec.changed != VDEC_CHG_MORE_FRAMES)
 		push_bs(s, v->dec.bs);		/* read with frames given ahead: only once it is decoded */
 	tell(VDEC_CH_COMMON, &a, sizeof(a));
 	if (run)

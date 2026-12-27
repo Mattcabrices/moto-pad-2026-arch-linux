@@ -1,4 +1,4 @@
-From 67f8a789cdf6fd1c79b64e845e030a8659793c08 Mon Sep 17 00:00:00 2001
+From 6bec81fb9b9e4459ee8fc2657b3af4e3551a1be7 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 20:25:56 -0500
 Subject: [RFC PATCH 09/11] media: mediatek: Add the VCP video decoder driver
@@ -33,12 +33,12 @@ Cc: Haipeng Lin <jimmie.lin@gmail.com>
  drivers/media/platform/mediatek/Makefile      |    1 +
  .../media/platform/mediatek/vcp-vdec/Kconfig  |   16 +
  .../media/platform/mediatek/vcp-vdec/Makefile |    4 +
- .../platform/mediatek/vcp-vdec/mtk_vcp_vdec.h |   86 +
- .../mediatek/vcp-vdec/mtk_vcp_vdec_drv.c      | 1928 +++++++++++++++++
- .../mediatek/vcp-vdec/mtk_vcp_vdec_fw.c       |  885 ++++++++
+ .../platform/mediatek/vcp-vdec/mtk_vcp_vdec.h |   90 +
+ .../mediatek/vcp-vdec/mtk_vcp_vdec_drv.c      | 1999 +++++++++++++++++
+ .../mediatek/vcp-vdec/mtk_vcp_vdec_fw.c       |  904 ++++++++
  .../mediatek/vcp-vdec/mtk_vcp_vdec_fw.h       |  325 +++
- .../mediatek/vcp-vdec/mtk_vcp_vdec_headers.c  |  301 +++
- 10 files changed, 3558 insertions(+)
+ .../mediatek/vcp-vdec/mtk_vcp_vdec_headers.c  |  312 +++
+ 10 files changed, 3663 insertions(+)
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/Kconfig
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/Makefile
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec.h
@@ -125,10 +125,10 @@ index 0000000..79c4fa4
 +mtk-vcp-vdec-y := mtk_vcp_vdec_drv.o mtk_vcp_vdec_fw.o mtk_vcp_vdec_headers.o
 diff --git a/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec.h b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec.h
 new file mode 100644
-index 0000000..2ffcefa
+index 0000000..3eb1070
 --- /dev/null
 +++ b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec.h
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,90 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
 + * Stateful video decoder with firmware on MediaTek's VCP
@@ -147,6 +147,8 @@ index 0000000..2ffcefa
 +struct device;
 +struct mtk_vcp_vdec_fw;
 +struct mtk_vcp_vdec_session;
++
++#define VDEC_NUM_TAGS		BIT(23)
 +
 +struct mtk_vcp_vdec_frame {
 +	u32 index;		/* below VDEC_RING_SIZE */
@@ -179,8 +181,8 @@ index 0000000..2ffcefa
 +struct mtk_vcp_vdec_session *mtk_vcp_vdec_open(struct mtk_vcp_vdec_fw *fw, u32 fourcc,
 +					       void (*ready)(void *priv), void *priv);
 +void mtk_vcp_vdec_close(struct mtk_vcp_vdec_session *ses);
-+int mtk_vcp_vdec_decode(struct mtk_vcp_vdec_session *ses, u32 bs_index, dma_addr_t bs_dma,
-+			u32 bytes, u32 size, u64 timestamp,
++int mtk_vcp_vdec_decode(struct mtk_vcp_vdec_session *ses, u32 bs_index, u32 bs_tag,
++			dma_addr_t bs_dma, u32 bytes, u32 size, u64 timestamp,
 +			const struct mtk_vcp_vdec_frame *frame, u32 *changed);
 +int mtk_vcp_vdec_give_frame(struct mtk_vcp_vdec_session *ses,
 +			    const struct mtk_vcp_vdec_frame *frame);
@@ -189,7 +191,7 @@ index 0000000..2ffcefa
 +int mtk_vcp_vdec_set_param(struct mtk_vcp_vdec_session *ses, enum vdec_param_id id, u32 a, u32 b);
 +void mtk_vcp_vdec_set_planes(struct mtk_vcp_vdec_session *ses, u32 num);
 +int mtk_vcp_vdec_next_frame(struct mtk_vcp_vdec_session *ses, struct mtk_vcp_vdec_done *done);
-+int mtk_vcp_vdec_next_bitstream(struct mtk_vcp_vdec_session *ses, u32 *index);
++int mtk_vcp_vdec_next_bitstream(struct mtk_vcp_vdec_session *ses, u32 *index, u32 *tag);
 +void mtk_vcp_vdec_get_info(struct mtk_vcp_vdec_session *ses, struct vdec_pic_info *pic,
 +			   struct vdec_rect *crop, u32 *num_frames);
 +enum vdec_input_mode mtk_vcp_vdec_input_mode(struct mtk_vcp_vdec_session *ses);
@@ -203,11 +205,13 @@ index 0000000..2ffcefa
 +	u32 width;		/* coded; 0: not known */
 +	u32 height;
 +	struct v4l2_rect crop;	/* the visible part */
++	bool unsupported;	/* the firmware would decode it wrongly */
 +};
 +
 +struct mtk_vcp_vdec_headers {
 +	struct mtk_vcp_vdec_picture sps[32];
 +	u8 sps_of_pps[256];
++	bool slice_groups[256];	/* of a PPS; H.264 */
 +	struct mtk_vcp_vdec_picture now;	/* what the next frame uses */
 +};
 +
@@ -217,10 +221,10 @@ index 0000000..2ffcefa
 +#endif
 diff --git a/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_drv.c b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_drv.c
 new file mode 100644
-index 0000000..cc27105
+index 0000000..6223f80
 --- /dev/null
 +++ b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_drv.c
-@@ -0,0 +1,1928 @@
+@@ -0,0 +1,1999 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Stateful V4L2 video decoder with firmware on MediaTek's VCP
@@ -303,6 +307,7 @@ index 0000000..cc27105
 +	bool in_fw;
 +	bool ready;
 +	bool returned;			/* bitstream: the firmware is done with it */
++	u32 tag;			/* bitstream: which time userspace queued it */
 +};
 +
 +struct mtk_vcp_vdec_fmt {
@@ -350,7 +355,9 @@ index 0000000..cc27105
 +	bool cap_streaming;
 +	bool have_header;	/* the firmware has told us the frame format */
 +	bool new_header;	/* seen, but not handled before all older input is done */
++	bool new_crop;		/* new_header is from the driver, the firmware does not know */
 +	bool format_change;	/* wait until userspace has restarted the capture queue */
++	bool resume;		/* or wants to go on with the same frame buffers */
 +	bool draining;		/* V4L2_DEC_CMD_STOP */
 +	bool wait_eos;		/* VDEC_INPUT_FRAMES_AHEAD: the end is on its way */
 +	bool stopped;		/* drained */
@@ -364,6 +371,7 @@ index 0000000..cc27105
 +	u32 drain_left;		/* bitstream buffers from before V4L2_DEC_CMD_STOP */
 +	enum vdec_input_mode mode;
 +	u32 retries;
++	u32 num_queued;		/* bitstream buffers, for their tags */
 +	u32 out_sequence;
 +	u32 cap_sequence;
 +	struct mtk_vcp_vdec_metadata metadata[VDEC_NUM_METADATA];
@@ -559,11 +567,15 @@ index 0000000..cc27105
 +		ctx_drained(ctx);
 +}
 +
-+static void handle_bitstream(struct mtk_vcp_vdec_ctx *ctx, u32 index)
++static void handle_bitstream(struct mtk_vcp_vdec_ctx *ctx, u32 index, u32 tag)
 +{
-+	struct mtk_vcp_vdec_buf *buf = get_buf(ctx_out_q(ctx), index);
++	struct mtk_vcp_vdec_buf *buf;
 +
-+	if (!buf || !buf->in_fw)	/* given back before, for example after an error */
++	if (!ctx->out_streaming)	/* the buffers may be freed right now */
++		return;
++	buf = get_buf(ctx_out_q(ctx), index);
++	/* Given back before, for example after an error, and maybe in use again */
++	if (!buf || !buf->in_fw || buf->tag != tag)
 +		return;
 +	buf->returned = true;
 +	if (!buf->ready && buf->queued) {	/* not in the m2m queue: not needed again */
@@ -577,7 +589,7 @@ index 0000000..cc27105
 +static void collect(struct mtk_vcp_vdec_ctx *ctx, bool frames)
 +{
 +	struct mtk_vcp_vdec_done done;
-+	u32 index;
++	u32 index, tag;
 +	int ret = 0;
 +
 +	guard(mutex)(&ctx->state_lock);
@@ -589,8 +601,8 @@ index 0000000..cc27105
 +	}
 +	while (frames && (ret = mtk_vcp_vdec_next_frame(ctx->ses, &done)) == 1)
 +		handle_frame(ctx, &done);
-+	while (ret >= 0 && (ret = mtk_vcp_vdec_next_bitstream(ctx->ses, &index)) == 1)
-+		handle_bitstream(ctx, index);
++	while (ret >= 0 && (ret = mtk_vcp_vdec_next_bitstream(ctx->ses, &index, &tag)) == 1)
++		handle_bitstream(ctx, index, tag);
 +	if (ret < 0)
 +		ctx_fail(ctx, "broken lists from the firmware");
 +	ctx->blocked = mtk_vcp_vdec_is_blocked(ctx->ses);
@@ -728,7 +740,7 @@ index 0000000..cc27105
 +		struct mtk_vcp_vdec_buf *buf = get_buf(q, i);
 +
 +		if (buf && buf->in_fw && !buf->ready)
-+			handle_bitstream(ctx, i);
++			handle_bitstream(ctx, i, buf->tag);
 +	}
 +	return 0;
 +}
@@ -741,14 +753,16 @@ index 0000000..cc27105
 + */
 +static bool can_run(struct mtk_vcp_vdec_ctx *ctx)
 +{
-+	if (!ctx->ses || !ctx->out_streaming || ctx->failed || ctx->format_change ||
-+	    ctx->stopped || ctx->wait_eos || ctx->hold)
++	if (!ctx->ses || !ctx->out_streaming || ctx->failed || ctx->stopped || ctx->wait_eos ||
++	    ctx->hold)
 +		return false;
++	if (ctx->format_change)
++		return ctx->resume;
 +	/* If frames were needed for this, a paused player would block it. */
 +	if (ctx->new_header)
 +		return !ctx->num_in_fw;
 +	if (ctx->draining && !ctx->drain_left)
-+		return true;
++		return !ctx->have_header || ctx->cap_streaming;
 +	if (!v4l2_m2m_num_src_bufs_ready(ctx->fh.m2m_ctx))
 +		return false;
 +	if (!ctx->have_header)
@@ -886,6 +900,7 @@ index 0000000..cc27105
 +
 +	lockdep_assert_held(&ctx->state_lock);
 +	ctx->new_header = false;
++	ctx->new_crop = false;
 +	if (!read_fmt(ctx, &fmt)) {
 +		ctx_fail(ctx, "stream not supported");
 +		return false;
@@ -1133,7 +1148,7 @@ index 0000000..cc27105
 +	} else if (!ret) {
 +		if (dst)
 +			fill_frame(ctx, dst, &frame);
-+		ret = mtk_vcp_vdec_decode(ctx->ses, vb->index,
++		ret = mtk_vcp_vdec_decode(ctx->ses, vb->index, src->tag,
 +					  vb2_dma_contig_plane_dma_addr(vb, 0),
 +					  vb2_get_plane_payload(vb, 0), vb2_plane_size(vb, 0),
 +					  vb->timestamp, dst ? &frame : NULL, &changed);
@@ -1163,16 +1178,41 @@ index 0000000..cc27105
 +		ctx_drained(ctx);
 +}
 +
++/* The capture queue goes on with a new format. */
++static void capture_ready(struct mtk_vcp_vdec_ctx *ctx)
++{
++	lockdep_assert_held(&ctx->state_lock);
++	ctx->format_change = false;
++	ctx->resume = false;
++	ctx->update_params = ctx->have_header;
++	if (ctx->ses && ctx->mode == VDEC_INPUT_FRAMES_AHEAD)
++		mtk_vcp_vdec_set_blocked(ctx->ses, false);
++	ctx->blocked = false;
++	queue_work(ctx->vdec->wq, &ctx->give_work);
++}
++
++/* V4L2_DEC_CMD_START after a new format, instead of a restart of the capture queue */
++static void resume_capture(struct mtk_vcp_vdec_ctx *ctx)
++{
++	flush(ctx);	/* as a restart does */
++	guard(mutex)(&ctx->state_lock);
++	capture_ready(ctx);
++}
++
 +static void decode_work(struct work_struct *work)
 +{
 +	struct mtk_vcp_vdec_ctx *ctx = container_of(work, struct mtk_vcp_vdec_ctx, decode_work);
-+	enum { NOTHING, HEADER, DRAIN, DECODE } what = NOTHING;
++	enum { NOTHING, RESUME, HEADER, DRAIN, DECODE } what = NOTHING;
 +	struct mtk_vcp_vdec_buf *src = NULL, *dst = NULL;
 +	bool supported = true;
 +
 +	scoped_guard(mutex, &ctx->state_lock) {
 +		if (!can_run(ctx))
 +			break;
++		if (ctx->resume) {
++			what = RESUME;
++			break;
++		}
 +		if (ctx->new_header) {
 +			what = HEADER;
 +			break;
@@ -1191,6 +1231,7 @@ index 0000000..cc27105
 +		supported = read_headers(ctx, &src->m2m.vb.vb2_buf);
 +		if (supported && crop_changed(ctx)) {
 +			ctx->new_header = true;	/* for the next job, like one of the firmware */
++			ctx->new_crop = true;
 +			break;
 +		}
 +
@@ -1205,7 +1246,9 @@ index 0000000..cc27105
 +		}
 +	}
 +
-+	if (what == HEADER)
++	if (what == RESUME)
++		resume_capture(ctx);
++	else if (what == HEADER)
 +		handle_new_header(ctx);
 +	else if (what == DRAIN)
 +		drain(ctx);
@@ -1261,6 +1304,20 @@ index 0000000..cc27105
 +	return true;
 +}
 +
++static bool frames_fit(struct mtk_vcp_vdec_ctx *ctx)
++{
++	struct vb2_queue *q = ctx_cap_q(ctx);
++	u32 i;
++
++	for (i = 0; i < q->max_num_buffers; i++) {
++		struct mtk_vcp_vdec_buf *buf = get_buf(q, i);
++
++		if (buf && !frame_fits(ctx, &buf->m2m.vb.vb2_buf))
++			return false;
++	}
++	return true;
++}
++
 +static int mtk_vcp_vdec_buf_prepare(struct vb2_buffer *vb)
 +{
 +	struct mtk_vcp_vdec_ctx *ctx = vb2_get_drv_priv(vb->vb2_queue);
@@ -1287,8 +1344,11 @@ index 0000000..cc27105
 +
 +	scoped_guard(mutex, &ctx->state_lock) {
 +		buf->queued = true;
-+		if (V4L2_TYPE_IS_OUTPUT(vb->type))
++		if (V4L2_TYPE_IS_OUTPUT(vb->type)) {
 +			buf->in_fw = false;
++			/* If it is decoded twice, the firmware can return it as it came first. */
++			buf->tag = ctx->num_queued++ % VDEC_NUM_TAGS;
++		}
 +		buf_make_ready(ctx, buf);
 +	}
 +	ctx_continue(ctx);
@@ -1334,7 +1394,9 @@ index 0000000..cc27105
 +		ctx->ses = NULL;
 +		ctx->have_header = false;
 +		ctx->format_change = false;
++		ctx->resume = false;
 +		ctx->new_header = false;
++		ctx->new_crop = false;
 +		ctx->update_params = false;
 +		memset(&ctx->headers, 0, sizeof(ctx->headers));
 +	}
@@ -1364,7 +1426,6 @@ index 0000000..cc27105
 +	struct mtk_vcp_vdec_ctx *ctx = vb2_get_drv_priv(q);
 +	bool out = V4L2_TYPE_IS_OUTPUT(q->type);
 +	int ret = 0;
-+	u32 i;
 +
 +	if (out)
 +		ret = open_session(ctx);
@@ -1372,12 +1433,8 @@ index 0000000..cc27105
 +	if (!out && ctx->failed)
 +		ret = -EIO;
 +	/* Were they made or queued before the format was known? */
-+	for (i = 0; !out && !ret && i < q->max_num_buffers; i++) {
-+		struct mtk_vcp_vdec_buf *buf = get_buf(q, i);
-+
-+		if (buf && !frame_fits(ctx, &buf->m2m.vb.vb2_buf))
-+			ret = -EINVAL;
-+	}
++	if (!out && !ret && !frames_fit(ctx))
++		ret = -EINVAL;
 +	if (ret) {
 +		return_buffers(ctx, q, VB2_BUF_STATE_QUEUED);
 +		return ret;
@@ -1396,15 +1453,10 @@ index 0000000..cc27105
 +		vb2_clear_last_buffer_dequeued(ctx_cap_q(ctx));
 +	} else {
 +		ctx->cap_streaming = true;
-+		ctx->format_change = false;
-+		ctx->update_params = ctx->have_header;
 +		ctx->cap_sequence = 0;
-+		if (ctx->ses && ctx->mode == VDEC_INPUT_FRAMES_AHEAD)
-+			mtk_vcp_vdec_set_blocked(ctx->ses, false);
-+		ctx->blocked = false;
 +		if (ctx->want_last)
 +			send_last(ctx);
-+		queue_work(ctx->vdec->wq, &ctx->give_work);
++		capture_ready(ctx);
 +	}
 +	return 0;
 +}
@@ -1430,9 +1482,17 @@ index 0000000..cc27105
 +			ctx->failed = dead;
 +			if (!ctx->format_change)
 +				ctx->want_last = false;
++			/* What comes next can be from another place in the stream. */
++			ctx->headers.now.width = 0;
++			if (ctx->new_crop) {
++				ctx->new_header = false;
++				ctx->new_crop = false;
++			}
 +		} else {
 +			ctx->cap_streaming = false;
-+			ctx->draining = ctx->draining && !ctx->wait_eos;
++			ctx->resume = false;
++			/* This ends a drain, unless it is the answer to a new format. */
++			ctx->draining = ctx->draining && ctx->format_change;
 +			ctx->want_last = false;
 +		}
 +		ctx->wait_eos = false;
@@ -1527,9 +1587,18 @@ index 0000000..cc27105
 +
 +static int mtk_vcp_vdec_enum_framesizes(struct file *file, void *priv, struct v4l2_frmsizeenum *f)
 +{
++	struct mtk_vcp_vdec_ctx *ctx = file_to_ctx(file);
 +	const struct mtk_vcp_vdec_codec *codec;
++	int i;
 +
-+	codec = find_codec(file_to_ctx(file)->vdec, f->pixel_format);
++	codec = find_codec(ctx->vdec, f->pixel_format);
++	/* For a frame format: what the current codec can do */
++	for (i = 0; i < ARRAY_SIZE(mtk_vcp_vdec_layouts); i++) {
++		if (mtk_vcp_vdec_layouts[i].fourcc == f->pixel_format) {
++			guard(mutex)(&ctx->state_lock);
++			codec = find_codec(ctx->vdec, ctx->codec);
++		}
++	}
 +	if (f->index || !codec)
 +		return -EINVAL;
 +	f->type = V4L2_FRMSIZE_TYPE_STEPWISE;
@@ -1646,13 +1715,11 @@ index 0000000..cc27105
 +	int ret;
 +
 +	guard(mutex)(&ctx->queue_lock);
-+	if (vb2_is_busy(ctx_out_q(ctx)))
++	if (vb2_is_busy(ctx_out_q(ctx)) || vb2_is_busy(ctx_cap_q(ctx)))
 +		return -EBUSY;
 +	ret = mtk_vcp_vdec_try_fmt_out(file, priv, f);
 +	if (ret)
 +		return ret;
-+	if (pix->pixelformat != ctx->codec && vb2_is_busy(ctx_cap_q(ctx)))
-+		return -EBUSY;
 +
 +	guard(mutex)(&ctx->state_lock);
 +	if (pix->pixelformat != ctx->codec)
@@ -1665,7 +1732,7 @@ index 0000000..cc27105
 +	ctx->xfer_func = pix->xfer_func;
 +	ctx->ycbcr_enc = pix->ycbcr_enc;
 +	ctx->quantization = pix->quantization;
-+	if (!ctx->have_header && !vb2_is_busy(ctx_cap_q(ctx)))
++	if (!ctx->have_header)
 +		guess_fmt(ctx);
 +	return 0;
 +}
@@ -1682,9 +1749,9 @@ index 0000000..cc27105
 +	case V4L2_SEL_TGT_COMPOSE_DEFAULT:
 +	case V4L2_SEL_TGT_CROP:
 +	case V4L2_SEL_TGT_CROP_DEFAULT:
-+	case V4L2_SEL_TGT_CROP_BOUNDS:
 +		s->r = ctx->fmt.crop;
 +		return 0;
++	case V4L2_SEL_TGT_CROP_BOUNDS:
 +	case V4L2_SEL_TGT_COMPOSE_BOUNDS:
 +	case V4L2_SEL_TGT_COMPOSE_PADDED:
 +		s->r.left = 0;
@@ -1710,13 +1777,19 @@ index 0000000..cc27105
 +	 * before userspace has seen its format.
 +	 */
 +	scoped_guard(mutex, &ctx->state_lock) {
-+		if (ctx->draining)
++		bool start = cmd->cmd == V4L2_DEC_CMD_START;
++
++		if (ctx->draining && !(start && ctx->format_change))
 +			return -EBUSY;
-+		if (cmd->cmd == V4L2_DEC_CMD_START) {
++		if (start) {
++			/* Without buffers that fit, only a restart of the capture queue helps. */
++			if (ctx->format_change && ctx->cap_streaming && !ctx->want_last)
++				ctx->resume = frames_fit(ctx);
 +			ctx->stopped = false;
 +			if (!ctx->format_change)
 +				ctx->want_last = false;
-+			vb2_clear_last_buffer_dequeued(ctx_cap_q(ctx));
++			if (!ctx->format_change || ctx->resume)
++				vb2_clear_last_buffer_dequeued(ctx_cap_q(ctx));
 +		} else if (ctx->out_streaming && !ctx->stopped) {
 +			ctx->draining = true;
 +			ctx->drain_left = v4l2_m2m_num_src_bufs_ready(ctx->fh.m2m_ctx);
@@ -1921,7 +1994,9 @@ index 0000000..cc27105
 +{
 +	return size->min_width && size->min_width <= size->max_width &&
 +	       size->min_height && size->min_height <= size->max_height &&
-+	       size->max_width <= VDEC_MAX_SIDE && size->max_height <= VDEC_MAX_SIDE;
++	       size->max_width <= VDEC_MAX_SIDE && size->max_height <= VDEC_MAX_SIDE &&
++	       size->min_width <= size->max_height && size->min_height <= size->max_width &&
++	       size->step_width <= VDEC_MAX_SIDE && size->step_height <= VDEC_MAX_SIDE;
 +}
 +
 +static void add_codec(struct mtk_vcp_vdec *vdec, const struct vdec_fmt *fmt,
@@ -2151,10 +2226,10 @@ index 0000000..cc27105
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_fw.c b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_fw.c
 new file mode 100644
-index 0000000..ae4e6d6
+index 0000000..eb9fed2
 --- /dev/null
 +++ b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_fw.c
-@@ -0,0 +1,885 @@
+@@ -0,0 +1,904 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Talk to the video decoder firmware on MediaTek's VCP
@@ -2166,6 +2241,7 @@ index 0000000..ae4e6d6
 + * Copyright (C) 2026 Matt Cabrices
 + */
 +
++#include <linux/bitfield.h>
 +#include <linux/cleanup.h>
 +#include <linux/clk.h>
 +#include <linux/completion.h>
@@ -2581,15 +2657,18 @@ index 0000000..ae4e6d6
 +	int ret;
 +
 +	lockdep_assert_held(&fw->run_lock);
-+	if (!fw->running || fw->users)
++	/* It can also have failed while it started, and then it is dead but not running. */
++	if (fw->users || (!fw->running && !vdec_dead(fw)))
 +		return 0;
 +
-+	ret = mtk_vcp_stop(fw->vcp);
-+	if (ret) {
-+		dev_err(fw->dev, "firmware does not stop: %d\n", ret);
-+		return ret;
++	if (fw->running) {
++		ret = mtk_vcp_stop(fw->vcp);
++		if (ret) {
++			dev_err(fw->dev, "firmware does not stop: %d\n", ret);
++			return ret;
++		}
++		fw->running = false;
 +	}
-+	fw->running = false;
 +	flush_work(&fw->work);		/* what is left was for the firmware that is gone */
 +
 +	/* A new start is a new chance. */
@@ -2623,8 +2702,12 @@ index 0000000..ae4e6d6
 +	}
 +	if (!fw->running) {
 +		ret = mtk_vcp_start(fw->vcp);
-+		if (ret)
++		if (ret) {
++			/* It may have sent something before it failed. */
++			flush_work(&fw->work);
++			vdec_stop_idle(fw);
 +			return ret;
++		}
 +		fw->running = true;
 +	}
 +	fw->users++;
@@ -2911,8 +2994,15 @@ index 0000000..ae4e6d6
 +	return vdec_call(ses->fw, VDEC_CHANNEL_RESOURCE, ses->id, &param, sizeof(param), NULL);
 +}
 +
-+int mtk_vcp_vdec_decode(struct mtk_vcp_vdec_session *ses, u32 bs_index, dma_addr_t bs_dma,
-+			u32 bytes, u32 size, u64 timestamp,
++/*
++ * What the firmware gives back with a bitstream buffer. It can do so late, when the buffer is
++ * already used for something else: the tag tells one use from another.
++ */
++#define VDEC_BS_INDEX		GENMASK(7, 0)	/* + 1, as 0 is no buffer */
++#define VDEC_BS_TAG		GENMASK(30, 8)
++
++int mtk_vcp_vdec_decode(struct mtk_vcp_vdec_session *ses, u32 bs_index, u32 bs_tag,
++			dma_addr_t bs_dma, u32 bytes, u32 size, u64 timestamp,
 +			const struct mtk_vcp_vdec_frame *frame, u32 *changed)
 +{
 +	struct vdec_ap_start start = {
@@ -2925,10 +3015,12 @@ index 0000000..ae4e6d6
 +	int ret;
 +
 +	*changed = 0;
-+	if (bs_index >= VDEC_RING_SIZE || (frame && frame->index >= VDEC_RING_SIZE) || bytes > size)
++	if (bs_index >= VDEC_RING_SIZE || bs_tag >= VDEC_NUM_TAGS || bytes > size ||
++	    (frame && frame->index >= VDEC_RING_SIZE))
 +		return -EINVAL;
 +
-+	dec->bs_handle = bs_index + 1;
++	dec->bs_handle = FIELD_PREP(VDEC_BS_INDEX, bs_index + 1) |
++			 FIELD_PREP(VDEC_BS_TAG, bs_tag);
 +	dec->bs_dma = bs_dma;
 +	dec->frame_handle = frame ? frame->index + 1 : 0;
 +	dec->index = frame ? frame->index : 0xff;
@@ -2984,6 +3076,7 @@ index 0000000..ae4e6d6
 +		if (i < 0)
 +			return i;
 +		entry = rings[r]->frame[i];
++		entry.handle = READ_ONCE(rings[r]->frame[i].handle);
 +		if (!entry.handle || entry.handle > VDEC_RING_SIZE)
 +			return vdec_die(ses->fw, "frame that does not exist", entry.handle);
 +		vdec_ring_advance(&rings[r]->read_idx, &rings[r]->count, i);
@@ -2999,7 +3092,7 @@ index 0000000..ae4e6d6
 +}
 +
 +/* Return: 1 with a bitstream buffer, 0 if there is none, or a negative error number */
-+int mtk_vcp_vdec_next_bitstream(struct mtk_vcp_vdec_session *ses, u32 *index)
++int mtk_vcp_vdec_next_bitstream(struct mtk_vcp_vdec_session *ses, u32 *index, u32 *tag)
 +{
 +	struct vdec_bs_ring *ring = &ses->vsi->bs_free;
 +	u64 handle;
@@ -3008,11 +3101,12 @@ index 0000000..ae4e6d6
 +	i = vdec_ring_next(ses, &ring->read_idx, &ring->count);
 +	if (i < 0)
 +		return i == -ENOENT ? 0 : i;
-+	handle = ring->handle[i];
-+	if (!handle || handle > VDEC_RING_SIZE)
++	handle = READ_ONCE(ring->handle[i]);
++	*index = FIELD_GET(VDEC_BS_INDEX, handle) - 1;
++	if (handle & ~(u64)(VDEC_BS_INDEX | VDEC_BS_TAG) || *index >= VDEC_RING_SIZE)
 +		return vdec_die(ses->fw, "bitstream buffer that does not exist", handle);
 +	vdec_ring_advance(&ring->read_idx, &ring->count, i);
-+	*index = handle - 1;
++	*tag = FIELD_GET(VDEC_BS_TAG, handle);
 +	return 1;
 +}
 +
@@ -3373,10 +3467,10 @@ index 0000000..9805155
 +#endif
 diff --git a/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_headers.c b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_headers.c
 new file mode 100644
-index 0000000..1c6d55b
+index 0000000..b869c58
 --- /dev/null
 +++ b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_headers.c
-@@ -0,0 +1,301 @@
+@@ -0,0 +1,312 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * A look at the H.264 and HEVC headers, for what the firmware gets wrong without an error: some
@@ -3390,7 +3484,8 @@ index 0000000..1c6d55b
 +
 +#include "mtk_vcp_vdec.h"
 +
-+#define NAL_MAX_SEARCH		4096	/* bytes; the parameter sets come first */
++/* Parameter sets in one buffer. More than any real stream has; reading them takes time. */
++#define NAL_MAX_SETS		512
 +
 +enum { H264_SLICE = 1, H264_PARTITION_A = 2, H264_IDR = 5, H264_SPS = 7, H264_PPS = 8 };
 +enum { HEVC_IRAP_FIRST = 16, HEVC_IRAP_LAST = 23, HEVC_VCL_LAST = 31, HEVC_SPS = 33, HEVC_PPS };
@@ -3436,8 +3531,9 @@ index 0000000..1c6d55b
 +{
 +	u32 num = 0;
 +
-+	while (num < 31 && !nal_bit(b))
-+		num++;
++	while (!nal_bit(b))
++		if (++num == 32)
++			return U32_MAX;
 +	return (1U << num) - 1 + nal_get(b, num);
 +}
 +
@@ -3490,15 +3586,16 @@ index 0000000..1c6d55b
 +static bool h264_has_chroma_format(u32 profile)
 +{
 +	switch (profile) {
-+	case 44: case 83: case 86: case 100: case 110: case 118: case 122: case 128: case 244:
++	case 44: case 83: case 86: case 100: case 110: case 118: case 122: case 128: case 134:
++	case 135: case 138: case 139: case 244:
 +		return true;
 +	default:
 +		return false;
 +	}
 +}
 +
-+/* Return: whether the format is 4:2:0 with 8 bit */
-+static bool h264_read_sps(struct nal_bits *b, struct mtk_vcp_vdec_headers *h)
++/* The firmware can only do 4:2:0 with 8 bit */
++static void h264_read_sps(struct nal_bits *b, struct mtk_vcp_vdec_headers *h)
 +{
 +	struct mtk_vcp_vdec_picture *pic;
 +	u32 left = 0, right = 0, top = 0, bottom = 0;
@@ -3508,14 +3605,16 @@ index 0000000..1c6d55b
 +	nal_get(b, 16);			/* constraints, level */
 +	id = nal_ue(b);
 +	if (id >= ARRAY_SIZE(h->sps))
-+		return true;			/* broken */
++		return;				/* broken */
 +	pic = &h->sps[id];
 +	pic->width = 0;
-+	if (h264_has_chroma_format(profile)) {
++	pic->unsupported = h264_has_chroma_format(profile);
++	if (pic->unsupported) {
 +		if (nal_ue(b) != 1)		/* monochrome too: the colours are not written */
-+			return false;
++			return;
 +		if (nal_ue(b) || nal_ue(b))	/* bit depth - 8 */
-+			return false;
++			return;
++		pic->unsupported = false;
 +		nal_get(b, 1);
 +		if (nal_get(b, 1))
 +			for (i = 0; i < 8; i++)
@@ -3533,7 +3632,7 @@ index 0000000..1c6d55b
 +		nal_se(b);
 +		num = nal_ue(b);
 +		if (num > 255)
-+			return true;		/* broken */
++			return;			/* broken */
 +		while (num--)
 +			nal_se(b);
 +		break;
@@ -3547,7 +3646,7 @@ index 0000000..1c6d55b
 +		nal_get(b, 1);
 +	nal_get(b, 1);
 +	if (width >= 1024 || height >= 1024)
-+		return true;			/* larger than the firmware can do */
++		return;				/* larger than the firmware can do */
 +	width = (width + 1) * 16;
 +	height = (height + 1) * 16 * (2 - frame_only);
 +	if (nal_get(b, 1)) {
@@ -3559,11 +3658,10 @@ index 0000000..1c6d55b
 +	unit = 2 * (2 - frame_only);
 +	if (max(left, right) < width && max(top, bottom) < height)
 +		set_picture(pic, width, height, left * 2, right * 2, top * unit, bottom * unit);
-+	return true;
 +}
 +
 +/**
-+ * mtk_vcp_vdec_h264_read() - look at the headers before the first slice, and at its type
++ * mtk_vcp_vdec_h264_read() - look at the headers before the first slice, and at that one
 + * @h: what is known from earlier ones, updated
 + * @data: the access unit
 + * @len: its length
@@ -3572,9 +3670,9 @@ index 0000000..1c6d55b
 + */
 +bool mtk_vcp_vdec_h264_read(struct mtk_vcp_vdec_headers *h, const u8 *data, u32 len)
 +{
-+	u32 i, id, type, zeroes = 0;
++	u32 i, id, type, zeroes = 0, sets = 0;
 +
-+	for (i = 0; i + 1 < min(len, NAL_MAX_SEARCH); i++) {
++	for (i = 0; i + 1 < len && sets < NAL_MAX_SETS; i++) {
 +		struct nal_bits b = { data + i + 2, len - i - 2 };
 +
 +		if (data[i] != 1 || zeroes < 2) {
@@ -3584,22 +3682,27 @@ index 0000000..1c6d55b
 +		zeroes = 0;
 +		switch (data[i + 1] & 31) {
 +		case H264_SPS:
-+			if (!h264_read_sps(&b, h))
-+				return false;
++			h264_read_sps(&b, h);
++			sets++;
 +			break;
 +		case H264_PPS:
 +			id = nal_ue(&b);
 +			set_pps(h, id, nal_ue(&b));
 +			nal_get(&b, 2);
-+			if (nal_ue(&b))	/* slice groups */
-+				return false;
++			if (id < ARRAY_SIZE(h->slice_groups))
++				h->slice_groups[id] = nal_ue(&b);
++			sets++;
 +			break;
 +		case H264_SLICE:
 +		case H264_PARTITION_A:
 +		case H264_IDR:
 +			nal_ue(&b);
 +			type = nal_ue(&b) % 5;
-+			use_pps(h, nal_ue(&b), (data[i + 1] & 31) == H264_IDR);
++			id = nal_ue(&b);
++			use_pps(h, id, (data[i + 1] & 31) == H264_IDR);
++			if (id < ARRAY_SIZE(h->sps_of_pps) &&
++			    (h->slice_groups[id] || h->sps[h->sps_of_pps[id]].unsupported))
++				return false;
 +			return type < 3;	/* not SP or SI */
 +		}
 +	}
@@ -3651,9 +3754,9 @@ index 0000000..1c6d55b
 + */
 +void mtk_vcp_vdec_hevc_read(struct mtk_vcp_vdec_headers *h, const u8 *data, u32 len)
 +{
-+	u32 i, id, type, zeroes = 0;
++	u32 i, id, type, zeroes = 0, sets = 0;
 +
-+	for (i = 0; i + 2 < min(len, NAL_MAX_SEARCH); i++) {
++	for (i = 0; i + 2 < len && sets < NAL_MAX_SETS; i++) {
 +		struct nal_bits b = { data + i + 3, len - i - 3 };
 +		bool irap;
 +
@@ -3667,7 +3770,9 @@ index 0000000..1c6d55b
 +		type = data[i + 1] >> 1 & 63;
 +		if (type == HEVC_SPS) {
 +			hevc_read_sps(&b, h);
++			sets++;
 +		} else if (type == HEVC_PPS) {
++			sets++;
 +			id = nal_ue(&b);
 +			set_pps(h, id, nal_ue(&b));
 +		} else if (type <= HEVC_VCL_LAST) {
