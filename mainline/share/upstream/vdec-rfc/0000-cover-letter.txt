@@ -29,7 +29,13 @@ Tested on the tablet, 7.4 with this series, 2026-12-26:
   and loaded five times
 - system sleep (s2idle) five times, 6 to 20 seconds: playback is exact
   afterwards. While a video is open, sleep is refused and playback goes on
-- v4l2-compliance 1.32.0: 48 tests, 48 succeeded, without streaming tests
+- v4l2-compliance 1.32.0 with streaming tests, for H.264, HEVC and VP9: 55
+  tests, 55 succeeded, no warnings. It tests the default format only, so a
+  preloaded library selected the other two
+- seeking (restarting one queue or both) and size changes in the stream, in
+  H.264, HEVC and VP9: every frame right, none missing. One exception below
+- MPEG-4 and H.263: every frame, at least 48 dB PSNR against FFmpeg (they
+  are not defined bit-exactly)
 - a 3840x2160 stream ends with an error, as the firmware's limit is
   2560x1440
 
@@ -40,8 +46,11 @@ IOMMU and SMI drivers, on a model that loses its registers with the power
 domain.
 
 Not tested, not known:
-- MPEG-4 and H.263, which the firmware offers too, seeking and size changes
-  on hardware, long sleep, and anything that runs for hours
+- long sleep, and anything that runs for hours
+- HEVC, from a size with a conformance window to one without, for example
+  1920x1080 to 1280x720: the firmware keeps the old window, and the reported
+  picture is 8 lines short (1280x712). Its other fields are right, but they
+  cannot be told from a stream that is really cropped that way
 - whether saving and restoring the secure IOMMU banks (patch 6) is needed:
   the firmware accepts the calls, but the VCP's power domain, which stays
   on, keeps the IOMMU's domain on as well, so nothing was lost in sleep

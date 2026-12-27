@@ -30,8 +30,10 @@ the next restart. `../share/vdec-boot/` does it at startup: a systemd service, a
 `/usr/local/lib/pad-vdec/<kernel>/`. If the tablet ever crashes while loading the decoder, the next start leaves it out.
 
 Checked on the tablet, frame by frame against software decoding: H.264, HEVC and VP9 at 1080p, four videos at once, five times sleep, reloading, players killed in the
-middle, v4l2-compliance 48 of 48; through mpv's path also with B frames in the right order. Not checked: hours of playback, long sleep, MPEG-4, H.263.
-The PC tests are `../83-check-upstream-vdec.sh` and `upstream-test/`.
+middle; seeking and size changes within a stream; v4l2-compliance with its streaming tests, 55 of 55 for each of the three; through mpv's path also with B frames in the
+right order. MPEG-4 and H.263 play with only rounding differences. Not checked: hours of playback, long sleep.
+Known: when an HEVC stream goes from a cropped size (1080p) to one that is not cropped (720p), the firmware reports a picture 8 lines too short.
+The PC tests are `../83-check-upstream-vdec.sh` and `upstream-test/`, those for the tablet `upstream-test/hw-test.sh`.
 
 The rest of this page describes the first version.
 

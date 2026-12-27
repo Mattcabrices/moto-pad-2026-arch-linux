@@ -1,6 +1,6 @@
-From 6bacade7b8fb81fc1012636832ba42cb8c407b81 Mon Sep 17 00:00:00 2001
+From ad27e5c0c8be533516df71452bab250decf755f3 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
-Date: Sat, 26 Dec 2026 18:29:09 -0500
+Date: Sat, 26 Dec 2026 20:19:00 -0500
 Subject: [RFC PATCH 09/11] media: mediatek: Add the VCP video decoder driver
 
 Add a stateful V4L2 decoder for the MT6835. The firmware on the VCP parses
@@ -32,10 +32,10 @@ reviewed with GPT 6.2 Sol (OpenAI) and Gemini 4 Neon (Google).
  .../media/platform/mediatek/vcp-vdec/Kconfig  |   16 +
  .../media/platform/mediatek/vcp-vdec/Makefile |    4 +
  .../platform/mediatek/vcp-vdec/mtk_vcp_vdec.h |   65 +
- .../mediatek/vcp-vdec/mtk_vcp_vdec_drv.c      | 1658 +++++++++++++++++
+ .../mediatek/vcp-vdec/mtk_vcp_vdec_drv.c      | 1689 +++++++++++++++++
  .../mediatek/vcp-vdec/mtk_vcp_vdec_fw.c       |  883 +++++++++
  .../mediatek/vcp-vdec/mtk_vcp_vdec_fw.h       |  323 ++++
- 9 files changed, 2962 insertions(+)
+ 9 files changed, 2993 insertions(+)
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/Kconfig
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/Makefile
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec.h
@@ -192,10 +192,10 @@ index 0000000..339768f
 +#endif
 diff --git a/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_drv.c b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_drv.c
 new file mode 100644
-index 0000000..d26a5ab
+index 0000000..28c0324
 --- /dev/null
 +++ b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_drv.c
-@@ -0,0 +1,1658 @@
+@@ -0,0 +1,1689 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Stateful V4L2 video decoder with firmware on MediaTek's VCP
@@ -236,7 +236,7 @@ index 0000000..d26a5ab
 +#define VDEC_MAX_SIDE		8192
 +#define VDEC_MAX_BITSTREAM	SZ_16M
 +#define VDEC_MAX_CODECS		8
-+#define VDEC_NUM_TIMESTAMPS	128
++#define VDEC_NUM_METADATA	128
 +#define VDEC_MAX_RETRIES	64	/* decodes of one bitstream buffer that lead nowhere */
 +#define VDEC_AUTOSUSPEND_MS	50
 +
@@ -286,6 +286,15 @@ index 0000000..d26a5ab
 +	u32 num_frames;			/* buffers that the stream needs */
 +};
 +
++/* What a frame gets from the bitstream buffer that it came from */
++struct mtk_vcp_vdec_metadata {
++	u64 timestamp;
++	u32 flags;
++	struct v4l2_timecode timecode;
++};
++
++#define VDEC_METADATA_FLAGS	(V4L2_BUF_FLAG_TIMECODE | V4L2_BUF_FLAG_TSTAMP_SRC_MASK)
++
 +struct mtk_vcp_vdec_ctx {
 +	struct v4l2_fh fh;
 +	struct mtk_vcp_vdec *vdec;
@@ -327,8 +336,8 @@ index 0000000..d26a5ab
 +	u32 retries;
 +	u32 out_sequence;
 +	u32 cap_sequence;
-+	u64 timestamps[VDEC_NUM_TIMESTAMPS];
-+	u32 num_timestamps;
++	struct mtk_vcp_vdec_metadata metadata[VDEC_NUM_METADATA];
++	u32 num_metadata;
 +};
 +
 +static struct mtk_vcp_vdec_ctx *file_to_ctx(struct file *file)
@@ -375,6 +384,12 @@ index 0000000..d26a5ab
 +
 +static void buf_done(struct mtk_vcp_vdec_buf *buf, enum vb2_buffer_state state)
 +{
++	struct vb2_buffer *vb = &buf->m2m.vb.vb2_buf;
++	struct mtk_vcp_vdec_ctx *ctx = vb2_get_drv_priv(vb->vb2_queue);
++
++	/* Bitstream buffers may come back in another order than they were queued in */
++	if (V4L2_TYPE_IS_OUTPUT(vb->type))
++		buf->m2m.vb.sequence = ctx->out_sequence++;
 +	buf->queued = false;
 +	v4l2_m2m_buf_done(&buf->m2m.vb, state);
 +}
@@ -402,6 +417,7 @@ index 0000000..d26a5ab
 +	if (picture) {
 +		ctx->cap_sequence++;
 +	} else {
++		vbuf->flags &= ~VDEC_METADATA_FLAGS;
 +		vbuf->flags |= V4L2_BUF_FLAG_LAST;
 +		vbuf->vb2_buf.timestamp = 0;
 +	}
@@ -439,23 +455,43 @@ index 0000000..d26a5ab
 +	ctx->draining = false;
 +	ctx->wait_eos = false;
 +	ctx->stopped = true;
-+	send_last(ctx);
++	/* Before the last buffer, so that whoever gets that can already see the event */
 +	v4l2_event_queue_fh(&ctx->fh, &eos);
++	send_last(ctx);
 +}
 +
-+/* The firmware keeps only the low 32 bits of the microseconds. Find the time we were given. */
-+static u64 full_timestamp(struct mtk_vcp_vdec_ctx *ctx, u64 fw_timestamp)
++/* The firmware keeps only the low 32 bits of the microseconds. Find what we were given. */
++static void copy_metadata(struct mtk_vcp_vdec_ctx *ctx, struct vb2_v4l2_buffer *vbuf,
++			  u64 fw_timestamp)
 +{
 +	u32 want = div_u64(fw_timestamp, NSEC_PER_USEC);
 +	u32 i;
 +
-+	for (i = 0; i < min(ctx->num_timestamps, VDEC_NUM_TIMESTAMPS); i++) {
-+		u64 t = ctx->timestamps[(ctx->num_timestamps - 1 - i) % VDEC_NUM_TIMESTAMPS];
++	vbuf->vb2_buf.timestamp = fw_timestamp;
++	vbuf->flags &= ~VDEC_METADATA_FLAGS;
++	for (i = 0; i < min(ctx->num_metadata, VDEC_NUM_METADATA); i++) {
++		const struct mtk_vcp_vdec_metadata *m =
++			&ctx->metadata[(ctx->num_metadata - 1 - i) % VDEC_NUM_METADATA];
 +
-+		if ((u32)div_u64(t, NSEC_PER_USEC) == want)
-+			return t;
++		if ((u32)div_u64(m->timestamp, NSEC_PER_USEC) != want)
++			continue;
++		vbuf->vb2_buf.timestamp = m->timestamp;
++		vbuf->flags |= m->flags;
++		vbuf->timecode = m->timecode;
++		break;
 +	}
-+	return fw_timestamp;
++}
++
++static void save_metadata(struct mtk_vcp_vdec_ctx *ctx, const struct vb2_v4l2_buffer *vbuf)
++{
++	struct mtk_vcp_vdec_metadata *m =
++		&ctx->metadata[ctx->num_metadata++ % VDEC_NUM_METADATA];
++
++	m->timestamp = vbuf->vb2_buf.timestamp;
++	m->flags = vbuf->flags & VDEC_METADATA_FLAGS;
++	m->timecode = vbuf->timecode;
++	if (ctx->num_metadata == 2 * VDEC_NUM_METADATA)
++		ctx->num_metadata = VDEC_NUM_METADATA;
 +}
 +
 +/* ---- what the firmware has finished ---- */
@@ -479,7 +515,7 @@ index 0000000..d26a5ab
 +		 * userspace is done with it.
 +		 */
 +		if (!done->no_output && buf->queued) {
-+			buf->m2m.vb.vb2_buf.timestamp = full_timestamp(ctx, done->timestamp);
++			copy_metadata(ctx, &buf->m2m.vb, done->timestamp);
 +			frame_done(ctx, buf, true);
 +		}
 +		return;
@@ -938,10 +974,7 @@ index 0000000..d26a5ab
 +		src = to_vdec_buf(v4l2_m2m_next_src_buf(ctx->fh.m2m_ctx));
 +		src->in_fw = true;
 +		src->returned = false;
-+		ctx->timestamps[ctx->num_timestamps++ % VDEC_NUM_TIMESTAMPS] =
-+			src->m2m.vb.vb2_buf.timestamp;
-+		if (ctx->num_timestamps == 2 * VDEC_NUM_TIMESTAMPS)
-+			ctx->num_timestamps = VDEC_NUM_TIMESTAMPS;
++		save_metadata(ctx, &src->m2m.vb);
 +		if (ctx->have_header && ctx->mode == VDEC_INPUT_PAIRED) {
 +			dst = take_frame(ctx);
 +			dst->in_fw = true;
@@ -1030,10 +1063,8 @@ index 0000000..d26a5ab
 +
 +	scoped_guard(mutex, &ctx->state_lock) {
 +		buf->queued = true;
-+		if (V4L2_TYPE_IS_OUTPUT(vb->type)) {
-+			buf->m2m.vb.sequence = ctx->out_sequence++;
++		if (V4L2_TYPE_IS_OUTPUT(vb->type))
 +			buf->in_fw = false;
-+		}
 +		buf_make_ready(ctx, buf);
 +	}
 +	ctx_continue(ctx);
@@ -1133,7 +1164,7 @@ index 0000000..d26a5ab
 +		ctx->draining = false;
 +		ctx->wait_eos = false;
 +		ctx->retries = 0;
-+		ctx->num_timestamps = 0;
++		ctx->num_metadata = 0;
 +		ctx->out_sequence = 0;
 +		if (!ctx->format_change)
 +			ctx->want_last = false;
