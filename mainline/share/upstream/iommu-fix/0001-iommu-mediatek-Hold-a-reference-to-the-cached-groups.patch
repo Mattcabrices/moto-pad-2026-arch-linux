@@ -1,5 +1,5 @@
 From 2c01bec8fb3b061df46cc4993cda243c4737c227 Mon Sep 17 00:00:00 2001
-From: Matt Cabrices <961821+Mattcabrices@users.noreply.github.com>
+From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 18:25:09 -0500
 Subject: [PATCH] iommu/mediatek: Hold a reference to the cached groups
 
@@ -29,6 +29,7 @@ changelog.
 
 Fixes: 0df4fabe208d ("iommu/mediatek: Add mt8173 IOMMU driver")
 Cc: stable@vger.kernel.org
+Signed-off-by: Matt Cabrices <mattcabrices@gmail.com>
 ---
  drivers/iommu/mtk_iommu.c | 6 +++++-
  1 file changed, 5 insertions(+), 1 deletion(-)
