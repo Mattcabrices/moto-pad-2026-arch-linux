@@ -29,9 +29,18 @@ the new version passes a test for each. Gemini 4 Neon found nothing wrong in it.
 |---|---|---|
 | A port controller that needs 60 ms to find the limit of default Rp (`fusb302` with extcon is like that) | asked twice, 147 ms | asked once, 79 ms |
 | The same, five short dips | asked 10 times | not asked |
-| A second drop, handled just when the wait for the first one ends | waits again, up to 44 ms | up to 24 ms |
+| A second drop, handled just when the wait for the first one ends | waits again, 16 ms more | at most 0.6 ms after the controller has answered |
 | A lasting rise, while the unused CC pin keeps changing | not followed until that ends | followed after 19 ms |
 | 3 A for 12 ms, then the lowest value for 8 ms, with 1.5 A in use | takes the lowest value (10 of 10) | ignored (10 of 10) |
+
+**Version 2 together with other open patches** (2026-12-28, on usb-next 190437dbf). Three patches on the list touch the same code:
+"stop VDM state machine and skip CC updates on detach" (15118182, version 2) and "Support BC1.2 charger detection" (15086218, version 2) apply next to ours;
+"Wait for SinkTxOk instead of polling for it" (15111215) needs a small merge by hand, both new branches stay. With all three, every test here passes in the emulator, and so do
+new ones with a pretend BC1.2 detector (`-DWITH_BC12`, `bc=1`): its answer comes while our wait is running, or just when the cable is pulled. Not covered: the parts of
+the first and third patch that need PD messages, because the pretend charger has no PD.
+
+The test for a second drop was wrong before: it also counted how late the pretend controller answers, which depends on the timer tick, and so it failed in some runs. It now counts from
+the answer.
 
 **Tests**, in an emulator with KASAN and lockdep, with a pretend port controller (`test/fake_tcpc.c`):
 
