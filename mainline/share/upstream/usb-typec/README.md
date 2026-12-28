@@ -23,7 +23,8 @@ current is still different from the limit in use. The wait starts when the value
 source that keeps changing cannot put off a lower limit. A change to a value above the limit in use does, so a short one is never taken. No fix for this was found among the recent patches for `tcpm.c` on linux-usb (2026-12-27).
 
 **Version 2** (`v2-0001-*.patch`, a draft: not sent, not signed off). Sashiko, the automatic review of the USB list, raised four points about version 1 on 2026-12-27. All four are right, and
-the new version passes a test for each. Gemini 4 Neon found nothing wrong in it. It has not run on the tablet yet.
+the new version passes a test for each. Gemini 4 Neon found nothing wrong in it. It has run on the tablet since 2026-12-28: on a laptop's USB-C port the limit is set once at startup,
+to 5 V and 3 A, and stays there. That port's CC level is steady, so with this version the dips themselves have only been tested in the emulator, not yet on a wall charger.
 
 | | Version 1 | Version 2 |
 |---|---|---|
