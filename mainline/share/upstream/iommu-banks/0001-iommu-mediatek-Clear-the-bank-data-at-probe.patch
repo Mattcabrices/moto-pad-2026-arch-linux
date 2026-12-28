@@ -1,0 +1,48 @@
+From ab9bfc251c1701c2940bc04d9203f311d9e6559f Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <mattcabrices@gmail.com>
+Date: Sun, 27 Dec 2026 22:31:20 -0500
+Subject: [PATCH] iommu/mediatek: Clear the bank data at probe
+
+An IOMMU can have banks that are not enabled, such as banks 1 to 3 of the
+infra IOMMU in MT8195. The probe skips them, and their data is never set.
+mtk_iommu_remove() does not skip them: it takes what is in there for a
+domain, and frees an interrupt that was never requested:
+
+  WARNING: kernel/irq/devres.c:192 at devm_free_irq+0x3c/0x44
+   mtk_iommu_remove+0x1e4/0x31c [mtk_iommu]
+   platform_remove+0x60/0x70
+   device_release_driver_internal+0x31c/0x5ec
+
+Allocate the bank data cleared, so that a bank without a domain looks like
+one.
+
+Found by reading the code. Reproduced under QEMU with slub_debug=P, by
+unbinding the driver from a device that has only the registers of an MT8195
+infra IOMMU: three warnings each time without this patch, none with it. Not
+tested on an MT8195.
+
+Found by Gemini 4 Neon (Google) in a review. Patch, test and changelog
+written with Claude (Anthropic).
+
+Fixes: 42d57fc58aeb ("iommu/mediatek: Initialise/Remove for multi bank dev")
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
+---
+ drivers/iommu/mtk_iommu.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
+index 0e039593e..85b63ac96 100644
+--- a/drivers/iommu/mtk_iommu.c
++++ b/drivers/iommu/mtk_iommu.c
+@@ -1364,7 +1364,7 @@ static int mtk_iommu_probe(struct platform_device *pdev)
+ 		return PTR_ERR(base);
+ 	ioaddr = res->start;
+ 
+-	data->bank = devm_kmalloc(dev, banks_num * sizeof(*data->bank), GFP_KERNEL);
++	data->bank = devm_kcalloc(dev, banks_num, sizeof(*data->bank), GFP_KERNEL);
+ 	if (!data->bank)
+ 		return -ENOMEM;
+ 
+-- 
+2.98.0
+
