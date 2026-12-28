@@ -32,13 +32,13 @@ limit goes to 0 at once, as before.
 Tested under QEMU with KASAN and lockdep, with a pretend port controller:
 changes of 1 ms are ignored, lasting ones are applied after 15 to 17 ms,
 and a source that flaps between lower values is followed within 20 ms.
-An MT6835 tablet runs with this change. On a PD charger, the CC pins changed
-102 times in the first ten seconds, and the limit was set once, to 3 A.
+An MT6835 tablet runs with this change. On a PD charger, the CC pins
+changed 102 times in the first ten seconds, and the limit was set once, to 3 A.
 
 Written with Claude (Anthropic), which also wrote this changelog.
 Reviewed with Gemini (Google), which found that earlier versions could put
-off a lower limit for as long as the source kept changing its Rp, and take a
-higher one that lasted only for a moment.
+off a lower limit for as long as the source kept changing its Rp, and take
+a higher one that lasted only for a moment.
 
 Fixes: f0690a25a140 ("staging: typec: USB Type-C Port Manager (tcpm)")
 Cc: Haipeng Lin <jimmie.lin@gmail.com>
