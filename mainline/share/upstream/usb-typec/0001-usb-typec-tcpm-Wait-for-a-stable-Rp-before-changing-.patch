@@ -25,8 +25,8 @@ before it takes a new value as a change. Do that: start a timer when the
 advertised current is no longer the one in use, and stop it when the source
 is back at that one. A change to a lower value does not restart the timer,
 so a source that keeps changing between lower values cannot delay the
-reaction beyond tSinkAdj (60 ms). A change to a higher value than the one in
-use does restart it, so that a short one is never taken. Without Rp, the
+reaction beyond tSinkAdj (60 ms). A change to a higher value than the one
+in use does restart it, so that a short one is never taken. Without Rp, the
 limit goes to 0 at once, as before.
 
 Tested under QEMU with KASAN and lockdep, with a pretend port controller:
@@ -42,6 +42,7 @@ higher one that lasted only for a moment.
 
 Fixes: f0690a25a140 ("staging: typec: USB Type-C Port Manager (tcpm)")
 Cc: Haipeng Lin <jimmie.lin@gmail.com>
+Signed-off-by: Matt Cabrices <mattcabrices@gmail.com>
 ---
  drivers/usb/typec/tcpm/tcpm.c | 65 +++++++++++++++++++++++++++++++++--
  include/linux/usb/pd.h        |  1 +

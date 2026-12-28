@@ -18,7 +18,7 @@ The USB Type-C specification lets a sink wait 10 to 20 ms (tRpValueChange) befor
 **Effect.** The limit in the charger chip is rewritten about 12 times a second. The tablet did run from this charger. The battery does charge meanwhile: with
 +1.3 A at 70 %, less as it comes near our 4.2 V limit. Whether it would charge faster without the flipping is not known.
 
-**The fix** (`0001-*.patch`, for the USB development tree; not sent, not signed off). The kernel waits 15 ms, and only follows if the advertised
+**The fix** (`0001-*.patch`, for the USB development tree; signed off, not sent). The kernel waits 15 ms, and only follows if the advertised
 current is still different from the limit in use. The wait starts when the value leaves that limit. A change to a lower value does not start it again, so a
 source that keeps changing cannot put off a lower limit. A change to a value above the limit in use does, so a short one is never taken. No fix for this was found among the recent patches for `tcpm.c` on linux-usb (2026-12-27).
 
