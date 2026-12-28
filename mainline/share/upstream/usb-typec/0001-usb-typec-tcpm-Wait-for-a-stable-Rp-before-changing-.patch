@@ -32,8 +32,8 @@ limit goes to 0 at once, as before.
 Tested under QEMU with KASAN and lockdep, with a pretend port controller:
 changes of 1 ms are ignored, lasting ones are applied after 15 to 17 ms,
 and a source that flaps between lower values is followed within 20 ms.
-An MT6835 tablet runs with an earlier version, not yet tried there with
-such a charger.
+An MT6835 tablet runs with this change, not yet tried there with such a
+charger.
 
 Written with Claude (Anthropic), which also wrote this changelog.
 Reviewed with Gemini (Google), which found that earlier versions could put

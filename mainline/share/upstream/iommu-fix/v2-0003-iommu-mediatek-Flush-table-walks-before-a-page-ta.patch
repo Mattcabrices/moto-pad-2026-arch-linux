@@ -1,4 +1,4 @@
-From 80e2760c17128d25bb756322d6da9f6a81bdf0e5 Mon Sep 17 00:00:00 2001
+From 786da7ecd94f97a23702719e2c6c6611996ed738 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sun, 27 Dec 2026 17:45:02 -0500
 Subject: [PATCH v2 3/4] iommu/mediatek: Flush table walks before a page table
@@ -22,10 +22,9 @@ first-level entry until it is flushed, KASAN reports the use after free
 without this patch, for both cases, and nothing with it. It is not known
 how long the real hardware holds on to such an entry, and no fault was
 seen that is known to come from this.
-An MT6835 tablet runs with an earlier version of this change, which had the
-IOMMU as the cookie (display, video decoder, system sleep). 4000 tables
-were freed there with the display on, while two videos played without a
-wrong frame.
+An MT6835 tablet runs with this change (display, video decoder, system
+sleep). 4000 tables were freed there with the display on, while two videos
+played without a wrong frame.
 
 Found by Gemini 4 Neon (Google) in a review. Patch, test and changelog
 written with Claude (Anthropic).

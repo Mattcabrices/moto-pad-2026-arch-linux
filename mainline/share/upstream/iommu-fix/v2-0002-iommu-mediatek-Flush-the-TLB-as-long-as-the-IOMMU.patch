@@ -1,4 +1,4 @@
-From 6f9521c5c3615a883ed7247b42838846bdee1e2f Mon Sep 17 00:00:00 2001
+From 42e6b2171f2ec0d53f2d859abbc6402ed40092b0 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sun, 27 Dec 2026 21:32:14 -0500
 Subject: [PATCH v2 2/4] iommu/mediatek: Flush the TLB as long as the IOMMU is
@@ -15,8 +15,9 @@ Ask if the device is active, not if it is in use.
 
 Found by reading the code. Reproduced under QEMU, with a modelled IOMMU
 held in that state: nothing is flushed without this patch. No fault on
-real hardware is known to come from this, and the change was not tested
-there yet.
+real hardware is known to come from this. An MT6835 tablet runs with this
+change (display, video decoder, system sleep), but was not brought into
+that state on purpose.
 
 Found by Gemini 4 Neon (Google) in a review. Patch, test and changelog
 written with Claude (Anthropic).

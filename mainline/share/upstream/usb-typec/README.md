@@ -41,5 +41,5 @@ The two rows about sources that keep changing are there because the first versio
 the wait again at each change, and never followed the lower limit. The three rows below them are there because the second version failed them. Gemini 4 Neon
 (Google) found all of that in two reviews.
 
-The second version is on the tablet since 2026-12-27, 15:49, in a new boot image; the third is not yet. On a PC's USB port it connects and stays at 3 A as before, and USB networking works. That port does
+The third version is on the tablet since 2026-12-27, 22:02 (the second since 15:49). On a PC's USB port it connects and stays at 3 A as before, and USB networking works. That port does
 not make the current flip, so **the fix itself is not shown on hardware yet**: that needs the wall charger.
