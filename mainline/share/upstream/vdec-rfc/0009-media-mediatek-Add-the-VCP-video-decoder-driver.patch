@@ -1,4 +1,4 @@
-From 6bec81fb9b9e4459ee8fc2657b3af4e3551a1be7 Mon Sep 17 00:00:00 2001
+From df78adaac4e34d4a034a0dc62655eaee074b2529 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 20:25:56 -0500
 Subject: [RFC PATCH 09/11] media: mediatek: Add the VCP video decoder driver
@@ -35,10 +35,10 @@ Cc: Haipeng Lin <jimmie.lin@gmail.com>
  .../media/platform/mediatek/vcp-vdec/Makefile |    4 +
  .../platform/mediatek/vcp-vdec/mtk_vcp_vdec.h |   90 +
  .../mediatek/vcp-vdec/mtk_vcp_vdec_drv.c      | 1999 +++++++++++++++++
- .../mediatek/vcp-vdec/mtk_vcp_vdec_fw.c       |  904 ++++++++
+ .../mediatek/vcp-vdec/mtk_vcp_vdec_fw.c       |  914 ++++++++
  .../mediatek/vcp-vdec/mtk_vcp_vdec_fw.h       |  325 +++
  .../mediatek/vcp-vdec/mtk_vcp_vdec_headers.c  |  312 +++
- 10 files changed, 3663 insertions(+)
+ 10 files changed, 3673 insertions(+)
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/Kconfig
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/Makefile
  create mode 100644 drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec.h
@@ -2226,10 +2226,10 @@ index 0000000..6223f80
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_fw.c b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_fw.c
 new file mode 100644
-index 0000000..eb9fed2
+index 0000000..cf3b39f
 --- /dev/null
 +++ b/drivers/media/platform/mediatek/vcp-vdec/mtk_vcp_vdec_fw.c
-@@ -0,0 +1,904 @@
+@@ -0,0 +1,914 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Talk to the video decoder firmware on MediaTek's VCP
@@ -2619,6 +2619,7 @@ index 0000000..eb9fed2
 +	vdec_die(fw, "answer nobody asked for", head->msg_id);
 +}
 +
++/* One message at a time, so that flush_work() returns even if the firmware never stops sending. */
 +static void vdec_work(struct work_struct *work)
 +{
 +	struct mtk_vcp_vdec_fw *fw = container_of(work, struct mtk_vcp_vdec_fw, work);
@@ -2626,9 +2627,11 @@ index 0000000..eb9fed2
 +	struct vdec_msg msg;
 +	unsigned long i;
 +
-+	while (kfifo_out_spinlocked(&fw->queue, &msg, 1, &fw->queue_lock))
++	if (kfifo_out_spinlocked(&fw->queue, &msg, 1, &fw->queue_lock)) {
 +		if (!vdec_dead(fw))
 +			vdec_handle_msg(fw, &msg);
++		queue_work(fw->wq, &fw->work);
++	}
 +
 +	if (vdec_dead(fw) && !fw->sessions_told) {
 +		fw->sessions_told = true;
@@ -2652,6 +2655,13 @@ index 0000000..eb9fed2
 +
 +/* ---- start on demand, stop when idle ---- */
 +
++/* What is left was for a firmware that does not run any more, and there are no sessions. */
++static void vdec_drop_messages(struct mtk_vcp_vdec_fw *fw)
++{
++	cancel_work_sync(&fw->work);
++	kfifo_reset(&fw->queue);
++}
++
 +static int vdec_stop_idle(struct mtk_vcp_vdec_fw *fw)
 +{
 +	int ret;
@@ -2669,7 +2679,7 @@ index 0000000..eb9fed2
 +		}
 +		fw->running = false;
 +	}
-+	flush_work(&fw->work);		/* what is left was for the firmware that is gone */
++	vdec_drop_messages(fw);
 +
 +	/* A new start is a new chance. */
 +	reinit_completion(&fw->stopped);
@@ -2704,7 +2714,7 @@ index 0000000..eb9fed2
 +		ret = mtk_vcp_start(fw->vcp);
 +		if (ret) {
 +			/* It may have sent something before it failed. */
-+			flush_work(&fw->work);
++			vdec_drop_messages(fw);
 +			vdec_stop_idle(fw);
 +			return ret;
 +		}

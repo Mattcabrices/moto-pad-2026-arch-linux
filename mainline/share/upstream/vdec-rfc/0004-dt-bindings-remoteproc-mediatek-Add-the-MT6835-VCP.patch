@@ -1,4 +1,4 @@
-From 6126001fc4e877bc7022a1b5e7eef182d5d0b2f7 Mon Sep 17 00:00:00 2001
+From 68303df117d72f551b62aecd64d6a12e7dfe73ec Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 20:25:54 -0500
 Subject: [RFC PATCH 04/11] dt-bindings: remoteproc: mediatek: Add the MT6835

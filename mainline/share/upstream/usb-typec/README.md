@@ -42,4 +42,8 @@ the wait again at each change, and never followed the lower limit. The three row
 (Google) found all of that in two reviews.
 
 The third version is on the tablet since 2026-12-27, 22:02 (the second since 15:49). On a PC's USB port it connects and stays at 3 A as before, and USB networking works. That port does
-not make the current flip, so **the fix itself is not shown on hardware yet**: that needs the wall charger.
+not make the current flip, so that shows nothing about the fix.
+
+**On a PD charger (a laptop's USB-C charger, 2026-12-27, 22:47), the fix works:** the CC pins changed 102 times in the first ten seconds, and the limit was set once, to 3 A.
+It stayed there for the five minutes of the test. Then the pins were quiet: 102 changes are 51 messages, and a source stops after about 50 without an answer. The battery took up to 1.38 A, with the screen at
+full brightness and a video playing. This may not be the charger of the first report, where the limit changed all the time.

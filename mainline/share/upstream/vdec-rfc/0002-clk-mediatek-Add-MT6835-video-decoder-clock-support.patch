@@ -1,4 +1,4 @@
-From a87212f8fc73ed83c817b7478cbf551604769fd7 Mon Sep 17 00:00:00 2001
+From c80cb91b1fe3507099ad180bf217856c15069c88 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 20:25:52 -0500
 Subject: [RFC PATCH 02/11] clk: mediatek: Add MT6835 video decoder clock

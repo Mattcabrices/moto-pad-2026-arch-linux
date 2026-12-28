@@ -40,6 +40,10 @@ module_param(nostop, bool, 0644);
 static bool noflush, badmsg;	/* refuses to let go of buffers; sends one message with a wrong length */
 module_param(noflush, bool, 0644);
 module_param(badmsg, bool, 0644);
+static bool talk;		/* never stops asking while a video is open: 8 requests are always under way */
+module_param(talk, bool, 0644);
+static int asked;		/* how many it asked */
+module_param(asked, int, 0444);
 static bool noav1;		/* v4l2-compliance 1.32 does not know it, and then takes the device for no decoder at all */
 module_param(noav1, bool, 0644);
 static int deaths, bad, sessions, rests;	/* bad: things the driver must never do. rests: stops without a session */
@@ -94,9 +98,16 @@ static struct fake {
 	struct slot slot[SLOTS];
 } fake;
 
+static atomic_t open_talk;
+module_param_named(open_talk, open_talk.counter, int, 0444);
+static void talk_work(struct work_struct *w);
+static DECLARE_WORK(talker, talk_work);
+
 static int take(void *hw, const struct vdec_obj *o, unsigned int words)
 {
 	if (*(const u32 *)o->buf >= 0xd000) {
+		if (((const struct vdec_head *)o->buf)->ctx_id == 0 && atomic_dec_if_positive(&open_talk) >= 0)
+			return 0;
 		fake.answer = *o;
 		complete(&fake.answered);
 		return 0;
@@ -113,10 +124,27 @@ static void model_check_decoder(void);
 static void tell(int ch, void *msg, u32 len)
 {
 	struct vdec_obj o = { .id = ch, .len = len };
+	static DEFINE_MUTEX(one);
 
+	guard(mutex)(&one);
 	mm_check_vcp();
 	memcpy(o.buf, msg, len);
 	model_message(1, &o, VDEC_OBJ_WORDS);
+}
+
+static void talk_work(struct work_struct *w)
+{
+	while (READ_ONCE(talk) && !READ_ONCE(fake.stopped)) {
+		struct vdec_mem_op q = { .h = { .msg_id = VDEC_FW_MEM_ALLOC }, .mem = { .type = VDEC_MEM_SHM } };
+
+		if (atomic_read(&open_talk) >= 8) {
+			usleep_range(50, 100);
+			continue;
+		}
+		atomic_inc(&open_talk);
+		asked++;
+		tell(VDEC_CH_COMMON, &q, sizeof(q));
+	}
 }
 
 static bool ask(void *msg, u32 len)
@@ -427,6 +455,8 @@ static void fw_work(struct work_struct *w)
 		switch (m->msg_id) {
 		case VDEC_INIT:
 			init((void *)o.buf);
+			if (talk)
+				queue_work(system_unbound_wq, &talker);
 			continue;
 		case VDEC_QUERY_CAP: {
 			struct vdec_query *q = (void *)o.buf;
@@ -655,10 +685,10 @@ void fake_writel(u32 v, unsigned long a)
 		return;
 	if (take(NULL, &o, VDEC_OBJ_WORDS))
 		oops("too many commands");
-	if (++m.slow % 7)
+	if (!talk && ++m.slow % 7)
 		model_read(NULL);
 	else
-		schedule_delayed_work(&m.read, 1);
+		schedule_delayed_work(&m.read, talk ? 2 : 1);	/* talk: the driver never catches up */
 }
 EXPORT_SYMBOL_GPL(fake_writel);
 
@@ -683,6 +713,7 @@ static void release(void)
 	kfifo_reset(&fake.in);
 	memset(fake.slot, 0, sizeof(fake.slot));
 	fake.booted = false;
+	atomic_set(&open_talk, 0);
 	m.set = 0;
 	WRITE_ONCE(fake.stopped, false);
 	queue_work(fake.wq, &fake.work);
@@ -699,6 +730,7 @@ void fake_smc(unsigned long fn, unsigned long a, unsigned long b, struct arm_smc
 		release();
 	} else if (fn == MTK_SIP_SMC_CMD(0x52c) && a == 2) {
 		cancel_work_sync(&fake.work);
+		cancel_work_sync(&talker);
 		for (i = 0; i < SLOTS && !fake.slot[i].cookie; i++)
 			;
 		if (i < SLOTS)

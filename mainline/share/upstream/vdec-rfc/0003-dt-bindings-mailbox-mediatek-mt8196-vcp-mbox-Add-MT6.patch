@@ -1,4 +1,4 @@
-From 22db9fa6cce3a302e5746e2fd37b567150b8f01a Mon Sep 17 00:00:00 2001
+From adc5463c468251570da048d77d65f641e631d090 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 20:25:52 -0500
 Subject: [RFC PATCH 03/11] dt-bindings: mailbox: mediatek,mt8196-vcp-mbox: Add

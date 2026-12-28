@@ -1,4 +1,4 @@
-From 2035cec894c061a571f2bdd761958739707c0f16 Mon Sep 17 00:00:00 2001
+From b1c329e2c053850d3bd62df3c3d8201bdf3bbd76 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 20:25:55 -0500
 Subject: [RFC PATCH 07/11] remoteproc: mediatek: Add the MT6835 VCP driver

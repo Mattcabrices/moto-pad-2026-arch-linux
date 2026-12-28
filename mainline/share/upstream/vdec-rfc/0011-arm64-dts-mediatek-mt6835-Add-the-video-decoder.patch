@@ -1,4 +1,4 @@
-From 4441c620ac7b3527406e157dd71a5aede081cb0e Mon Sep 17 00:00:00 2001
+From 6cd7143701d92cd1e9e689e6cb853a59e00d0ab2 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 20:25:57 -0500
 Subject: [RFC PATCH 11/11] arm64: dts: mediatek: mt6835: Add the video decoder

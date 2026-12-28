@@ -1,4 +1,4 @@
-From 41c170740b4e825de48041283e798542207fb5e3 Mon Sep 17 00:00:00 2001
+From 8a04a0c90ec3fb1524bde0f0ef274524943a6218 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 20:25:55 -0500
 Subject: [RFC PATCH 08/11] media: dt-bindings: mediatek: Add the MT6835 video
