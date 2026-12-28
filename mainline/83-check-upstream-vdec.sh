@@ -1,7 +1,7 @@
 #!/bin/bash
 # WSL, root. The video decoder drivers written for mainline (share/upstream/vdec-rfc), on this PC: the unchanged sources from /build/mainline/linux-up in emulators with
 # memory, lock, DMA and sleep checking, against modelled registers and a pretend firmware (video-decode/upstream-test). Needs /build/mainline/build-upcheck. About a minute.
-# SRC=DIR takes the drivers from another tree. With IOMMU=1, gone-0: the first user of the IOMMU goes and comes back, reuse-0: page tables are freed while the hardware may still walk them, badhyp-0: the first update of the hypervisor's copy fails, the later ones for each buffer do not; NOBIND=1 gone-1: the IOMMU driver fails to start.
+# SRC=DIR takes the drivers from another tree. With IOMMU=1, gone-0: the first user of the IOMMU goes and comes back, reuse-0: page tables are freed while the hardware may still walk them, reuse-1: also while the IOMMU is about to be switched off, badhyp-0: the first update of the hypervisor's copy fails, the later ones for each buffer do not; NOBIND=1 gone-1: the IOMMU driver fails to start.
 # IOMMU=1: with the real IOMMU and SMI drivers in between, on a model that loses its registers with the power. Needs /build/mainline/build-iocheck.
 set -euo pipefail
 export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin
@@ -41,7 +41,7 @@ gone)
 badhyp)
 	load && /t one "after a refused first update"; b dmesg | b grep -q "hypervisor pgtable update failed" && say "ok: update failed"; say "driver mistakes $(get bad)" ;;
 reuse)
-	set_ display 1; set_ reuse 0 && set_ reuse 1 && say "ok: tables freed twice"; set_ display 0; say "driver mistakes $(get bad)" ;;
+	set_ display 1; set_ reuse 0 && set_ reuse 1 && { [ $MODE = 0 ] || set_ reuse 2; } && say "ok: tables freed twice"; set_ display 0; say "driver mistakes $(get bad)" ;;
 comp)
 	set_ noav1 1 1; load; /usr/bin/v4l2-compliance -d /dev/video0; say "driver mistakes $(get bad)" ;;
 odd)
@@ -69,6 +69,6 @@ RUNS=${*:-main-0 main-2 random-0 random-2 odd-0 odd-2 comp-0}; for r in $RUNS; d
 R=0
 for n in $RUNS; do f=0; g=$D/$n.log; echo "-- $n"; grep -aE 'v4l2-test: |FAIL|BUG|WARNING:|DMA-API' $g | grep -av 'PASS' || true
 	grep -aq TEST-END $g && ! grep -aqE 'BUG|WARNING:|Oops|Call trace|FAIL|DMA-API:.*(leak|not |wrong)|INFO: (task|rcu)|possible (circular|recursive)|suspicious|insmod:' $g && grep -aq 'driver mistakes 0' $g && grep -aq 'ok: unloaded' $g || f=1
-	case $n in gone-0) grep -aq 'ok: the display is back' $g && grep -aq 'PASS after the display' $g || f=1 ;; gone-1) grep -aq 'ok: no groups' $g || f=1 ;; badhyp-0) grep -aq 'PASS after a refused' $g && grep -aq 'ok: update failed' $g || f=1 ;; reuse-0) grep -aq 'ok: tables freed twice' $g || f=1 ;; comp*) grep -aE 'fail|warn|Total' $g || true; grep -aq 'Failed: 0,' $g || f=1 ;; main*) grep -aq "finished, $([ $n = main-0 ] && echo 21 || echo 20) passed, 0 failed" $g || f=1 ;; random*) grep -aq 'finished, 4 passed, 0 failed' $g || f=1 ;; *) [ "$(grep -ac 'v4l2-test: ok:' $g)" = 8 ] && [ "$(grep -ac 'v4l2-test: PASS after\|PASS driver loaded' $g)" = 8 ] || f=1 ;; esac
+	case $n in gone-0) grep -aq 'ok: the display is back' $g && grep -aq 'PASS after the display' $g || f=1 ;; gone-1) grep -aq 'ok: no groups' $g || f=1 ;; badhyp-0) grep -aq 'PASS after a refused' $g && grep -aq 'ok: update failed' $g || f=1 ;; reuse-*) grep -aq 'ok: tables freed twice' $g || f=1 ;; comp*) grep -aE 'fail|warn|Total' $g || true; grep -aq 'Failed: 0,' $g || f=1 ;; main*) grep -aq "finished, $([ $n = main-0 ] && echo 21 || echo 20) passed, 0 failed" $g || f=1 ;; random*) grep -aq 'finished, 4 passed, 0 failed' $g || f=1 ;; *) [ "$(grep -ac 'v4l2-test: ok:' $g)" = 8 ] && [ "$(grep -ac 'v4l2-test: PASS after\|PASS driver loaded' $g)" = 8 ] || f=1 ;; esac
 	[ $f = 0 ] && echo "PASS $n" || { echo "FAIL $n, see $g"; R=1; }; done
 [ $R = 0 ] && echo "ALL PASS"; exit $R

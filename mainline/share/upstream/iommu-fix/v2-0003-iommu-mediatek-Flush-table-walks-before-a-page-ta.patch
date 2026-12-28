@@ -1,7 +1,7 @@
-From d9e1222f8fc72490fcefea30a45561cc75b84b54 Mon Sep 17 00:00:00 2001
+From 80e2760c17128d25bb756322d6da9f6a81bdf0e5 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sun, 27 Dec 2026 17:45:02 -0500
-Subject: [PATCH v2 2/3] iommu/mediatek: Flush table walks before a page table
+Subject: [PATCH v2 3/4] iommu/mediatek: Flush table walks before a page table
  is freed
 
 io-pgtable-arm-v7s frees a second-level table when the whole 1 MiB behind
@@ -13,16 +13,19 @@ after the table was freed. Until then, a table walk can read memory that
 belongs to somebody else, and use it as page table entries.
 
 Add tlb_flush_walk() again. It costs nothing for other unmaps. Skip banks
-that are not initialized yet, as the flush waits for an answer.
+that are not initialized yet, as the flush waits for an answer. The cookie
+is the list of the IOMMUs that share the table, and not the IOMMU that made
+it, as that one may be unbound before the others.
 
 Found by reading the code. In QEMU, with a modelled IOMMU that keeps the
 first-level entry until it is flushed, KASAN reports the use after free
 without this patch, for both cases, and nothing with it. It is not known
 how long the real hardware holds on to such an entry, and no fault was
 seen that is known to come from this.
-An MT6835 tablet runs with this change (display, video decoder, system
-sleep). 4000 tables were freed there with the display on, while two videos
-played without a wrong frame.
+An MT6835 tablet runs with an earlier version of this change, which had the
+IOMMU as the cookie (display, video decoder, system sleep). 4000 tables
+were freed there with the display on, while two videos played without a
+wrong frame.
 
 Found by Gemini 4 Neon (Google) in a review. Patch, test and changelog
 written with Claude (Anthropic).
@@ -31,14 +34,14 @@ Fixes: 0954d61a59e3 ("iommu/mediatek: Remove the tlb-ops for v7s")
 Cc: stable@vger.kernel.org
 Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
- drivers/iommu/mtk_iommu.c | 22 ++++++++++++++++++++++
- 1 file changed, 22 insertions(+)
+ drivers/iommu/mtk_iommu.c | 31 ++++++++++++++++++++++++++++++-
+ 1 file changed, 30 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
-index e369e651..3a18eb36 100644
+index 9c4b48100..02cd923fa 100644
 --- a/drivers/iommu/mtk_iommu.c
 +++ b/drivers/iommu/mtk_iommu.c
-@@ -651,6 +651,27 @@ static int mtk_iommu_config(struct mtk_iommu_data *data, struct device *dev,
+@@ -653,6 +653,34 @@ static int mtk_iommu_config(struct mtk_iommu_data *data, struct device *dev,
  	return ret;
  }
  
@@ -46,10 +49,17 @@ index e369e651..3a18eb36 100644
 +static void mtk_iommu_tlb_flush_walk(unsigned long iova, size_t size,
 +				     size_t granule, void *cookie)
 +{
-+	struct mtk_iommu_data *data = cookie;
-+	const struct mtk_iommu_plat_data *plat_data = data->plat_data;
++	const struct mtk_iommu_plat_data *plat_data;
++	struct list_head *hw_list = cookie;
++	struct mtk_iommu_data *data;
 +	int i;
 +
++	/* The IOMMU that made the table may be gone, if others share it. */
++	data = list_first_entry_or_null(hw_list, struct mtk_iommu_data, list);
++	if (!data)
++		return;
++
++	plat_data = data->plat_data;
 +	for (i = 0; i < plat_data->banks_num; i++) {
 +		/* With several banks, some may not be initialized yet. */
 +		if (!plat_data->banks_enable[i] ||
@@ -66,7 +76,7 @@ index e369e651..3a18eb36 100644
  static int mtk_iommu_domain_finalise(struct mtk_iommu_domain *dom,
  				     struct mtk_iommu_data *data,
  				     unsigned int region_id)
-@@ -672,6 +693,7 @@ static int mtk_iommu_domain_finalise(struct mtk_iommu_domain *dom,
+@@ -674,6 +702,7 @@ static int mtk_iommu_domain_finalise(struct mtk_iommu_domain *dom,
  			IO_PGTABLE_QUIRK_ARM_MTK_EXT,
  		.pgsize_bitmap = dom->domain.pgsize_bitmap,
  		.ias = MTK_IOMMU_HAS_FLAG(data->plat_data, IOVA_34_EN) ? 34 : 32,
@@ -74,6 +84,15 @@ index e369e651..3a18eb36 100644
  		.iommu_dev = data->dev,
  	};
  
+@@ -685,7 +714,7 @@ static int mtk_iommu_domain_finalise(struct mtk_iommu_domain *dom,
+ 	else
+ 		dom->cfg.oas = 35;
+ 
+-	dom->iop = alloc_io_pgtable_ops(ARM_V7S, &dom->cfg, data);
++	dom->iop = alloc_io_pgtable_ops(ARM_V7S, &dom->cfg, data->hw_list);
+ 	if (!dom->iop) {
+ 		dev_err(data->dev, "Failed to alloc io pgtable\n");
+ 		return -ENOMEM;
 -- 
 2.98.0
 

@@ -242,6 +242,7 @@ static int mm_infra(struct generic_pm_domain *d, bool on)
 	mm.infra_on = on;
 	if (!on) {
 		mm.naps++;
+		mm.l1 = 0;
 		mm.bank_ok = mm.restored = false;
 		mm_reset(MM_IOMMU);
 		mm_reset(MM_COMMON);
@@ -287,17 +288,20 @@ module_param_cb(display, &mm_display_ops, NULL, 0200);
 
 /*
  * A second-level table is freed: by an unmap of the whole MiB (0), and when a 1 MiB block takes the place of an empty one (1). In both cases the
- * walker has looked at the table before. Needs the display switched on, or nothing is flushed.
+ * walker has looked at the table before. Needs the display switched on, or nothing is flushed. As (0), but the last user of the IOMMU is just gone and
+ * it is about to be switched off (2): it may be used again without that, so the flush must not be left out.
  */
 static int mm_reuse_set(const char *s, const struct kernel_param *kp)
 {
 	struct iommu_domain *d = mm.display ? iommu_get_domain_for_dev(mm.display) : NULL;
 	const u64 iova = 0x10000000;
 	struct page *p = alloc_pages(GFP_KERNEL, get_order(SZ_1M));
-	bool block = *s == '1';
+	struct device_node *np = of_find_compatible_node(NULL, NULL, "mediatek,mt6835-iommu-mm");
+	struct platform_device *iommu = of_find_device_by_node(np);
+	bool block = *s == '1', idle = *s == '2';
 	int ret, walks = mm.walks;
 
-	if (!d || !p || iommu_iova_to_phys(d, iova))
+	if (!d || !p || !iommu || iommu_iova_to_phys(d, iova))
 		return -ENODEV;
 	ret = iommu_map(d, iova, page_to_phys(p), SZ_512K, IOMMU_READ, GFP_KERNEL) ?:
 	      iommu_map(d, iova + SZ_512K, page_to_phys(p) + SZ_512K, SZ_512K, IOMMU_READ, GFP_KERNEL);
@@ -311,13 +315,29 @@ static int mm_reuse_set(const char *s, const struct kernel_param *kp)
 	}
 	if ((mm.l1 & 3) != 1)
 		oops("reuse %d: no second-level table, nothing tested", block);
+	if (idle) {
+		pm_runtime_get_noresume(&iommu->dev);
+		pm_runtime_put_sync(mm.display);
+		for (int i = 0; i < 200 && atomic_read(&iommu->dev.power.usage_count) != 1; i++)
+			msleep(10);			/* others may just be done with it */
+		if (atomic_read(&iommu->dev.power.usage_count) != 1 || !pm_runtime_active(&iommu->dev))
+			oops("reuse 2: IOMMU has %d users, state %d, nothing tested", atomic_read(&iommu->dev.power.usage_count), iommu->dev.power.runtime_status);
+		pm_runtime_barrier(&iommu->dev);	/* no request to switch it off is left */
+		pm_runtime_put_noidle(&iommu->dev);
+	}
 	if (block)
 		ret = iommu_map(d, iova, page_to_phys(p), SZ_1M, IOMMU_READ, GFP_KERNEL);
 	if (ret || iommu_unmap(d, iova, SZ_1M) != SZ_1M)
-		oops("reuse %d: map or unmap failed", block);
+		oops("reuse %c: map or unmap failed", *s);
+	if (idle) {
+		pm_runtime_get_noresume(&iommu->dev);
+		if (pm_runtime_resume_and_get(mm.display))
+			oops("reuse 2: no display");
+		pm_runtime_put(&iommu->dev);
+	}
 	if (mm.walks == walks)
-		oops("reuse %d: never flushed", block);
-	pr_info("fake firmware: reuse %d done\n", block);
+		oops("reuse %c: never flushed", *s);
+	pr_info("fake firmware: reuse %c done\n", *s);
 	__free_pages(p, get_order(SZ_1M));
 	return 0;
 }

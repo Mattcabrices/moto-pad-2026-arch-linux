@@ -1,7 +1,7 @@
-From 6e5e01a4a4276ac7415937dda215942e0285f749 Mon Sep 17 00:00:00 2001
+From 4a81cff0b1f5f6bfe680a3383885ae7e7cf89044 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 23:10:37 -0500
-Subject: [PATCH v2 1/3] iommu/mediatek: Hold a reference to the cached groups
+Subject: [PATCH v2 1/4] iommu/mediatek: Hold a reference to the cached groups
 
 The driver remembers the group of each IOVA region in m4u_group[], but
 the only references to it are those of the devices. Once the last device
@@ -38,7 +38,7 @@ Cc: Haipeng Lin <jimmie.lin@gmail.com>
  1 file changed, 12 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
-index 0e039593..e369e651 100644
+index 0e039593e..e369e6519 100644
 --- a/drivers/iommu/mtk_iommu.c
 +++ b/drivers/iommu/mtk_iommu.c
 @@ -990,8 +990,9 @@ static struct iommu_group *mtk_iommu_device_group(struct device *dev)

@@ -1,0 +1,57 @@
+From 6f9521c5c3615a883ed7247b42838846bdee1e2f Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <mattcabrices@gmail.com>
+Date: Sun, 27 Dec 2026 21:32:14 -0500
+Subject: [PATCH v2 2/4] iommu/mediatek: Flush the TLB as long as the IOMMU is
+ powered
+
+A flush of a range leaves out an IOMMU without users, as it is flushed
+when it is resumed. But an IOMMU whose last user is gone stays active for
+a moment, until the suspend that was requested gets its turn. If a user
+comes back before that, the suspend does not take place, and there is no
+resume and no flush either. The TLB then keeps entries of memory that was
+unmapped in between.
+
+Ask if the device is active, not if it is in use.
+
+Found by reading the code. Reproduced under QEMU, with a modelled IOMMU
+held in that state: nothing is flushed without this patch. No fault on
+real hardware is known to come from this, and the change was not tested
+there yet.
+
+Found by Gemini 4 Neon (Google) in a review. Patch, test and changelog
+written with Claude (Anthropic).
+
+Fixes: c0b57581b73b ("iommu/mediatek: Add power-domain operation")
+Cc: stable@vger.kernel.org
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
+---
+ drivers/iommu/mtk_iommu.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
+index e369e6519..9c4b48100 100644
+--- a/drivers/iommu/mtk_iommu.c
++++ b/drivers/iommu/mtk_iommu.c
+@@ -417,7 +417,9 @@ static void mtk_iommu_tlb_flush_range_sync(unsigned long iova, size_t size,
+ 		/*
+ 		 * To avoid resume the iommu device frequently when the iommu device
+ 		 * is not active, it doesn't always call pm_runtime_get here, then tlb
+-		 * flush depends on the tlb flush all in the runtime resume.
++		 * flush depends on the tlb flush all in the runtime resume. An active
++		 * device without users must be flushed, as it may be used again
++		 * without a resume.
+ 		 *
+ 		 * There are 2 special cases:
+ 		 *
+@@ -432,7 +434,7 @@ static void mtk_iommu_tlb_flush_range_sync(unsigned long iova, size_t size,
+ 		check_pm_status = !MTK_IOMMU_HAS_FLAG(data->plat_data, PM_CLK_AO);
+ 
+ 		if (check_pm_status) {
+-			if (pm_runtime_get_if_in_use(data->dev) <= 0)
++			if (pm_runtime_get_if_active(data->dev) <= 0)
+ 				continue;
+ 		}
+ 
+-- 
+2.98.0
+

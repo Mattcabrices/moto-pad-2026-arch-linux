@@ -7,18 +7,24 @@
 #include <linux/usb/pd.h>
 #include <linux/usb/tcpm.h>
 
-static struct { struct tcpc_dev tcpc; struct tcpm_port *port; enum typec_cc_status cc, cc2; bool vbus; atomic_t calls; u32 ma; ktime_t at; } f;
+static struct { struct tcpc_dev tcpc; struct tcpm_port *port; enum typec_cc_status cc, cc2; bool vbus; atomic_t calls; u32 ma; ktime_t at; u32 max; bool trick, autodis; ktime_t dip, first; } f;
 
 static int f_ok(struct tcpc_dev *d) { return 0; }
 static int f_get_vbus(struct tcpc_dev *d) { return f.vbus; }
 static int f_set_cc(struct tcpc_dev *d, enum typec_cc_status cc) { return 0; }
-static int f_get_cc(struct tcpc_dev *d, enum typec_cc_status *a, enum typec_cc_status *b) { *a = f.cc; *b = f.cc2; return 0; }
+static void rp(enum typec_cc_status cc);
+static int f_get_cc(struct tcpc_dev *d, enum typec_cc_status *a, enum typec_cc_status *b) {
+	*a = f.cc; *b = f.cc2;
+	if (f.trick) { f.trick = false; msleep(8); *a = TYPEC_CC_RP_3_0; f.cc = TYPEC_CC_RP_1_5; f.first = 0; tcpm_cc_change(f.port); WRITE_ONCE(f.dip, ktime_get()); }	/* the timer runs out in here; then two changes at once */
+	return 0;
+}
+static int f_auto(struct tcpc_dev *d, bool on) { return f.autodis ? 0 : -EOPNOTSUPP; }
 static int f_pol(struct tcpc_dev *d, enum typec_cc_polarity p) { return 0; }
 static int f_bool(struct tcpc_dev *d, bool on) { return 0; }
 static int f_vbus(struct tcpc_dev *d, bool on, bool charge) { return 0; }
 static int f_roles(struct tcpc_dev *d, bool att, enum typec_role r, enum typec_data_role dr) { return 0; }
 static int f_tx(struct tcpc_dev *d, enum tcpm_transmit_type t, const struct pd_message *m, unsigned int rev) { return 0; }
-static int f_limit(struct tcpc_dev *d, u32 ma, u32 mv) { atomic_inc(&f.calls); f.ma = ma; f.at = ktime_get(); return 0; }
+static int f_limit(struct tcpc_dev *d, u32 ma, u32 mv) { atomic_inc(&f.calls); f.ma = ma; f.max = max(f.max, ma); f.at = ktime_get(); if (!f.first) f.first = f.at; return 0; }
 
 static void rp(enum typec_cc_status cc) { f.cc = cc; tcpm_cc_change(f.port); }
 static void check(const char *what, bool ok) { pr_info("tcpm-test: %s %s: %u mA, %d calls\n", ok ? "PASS" : "FAIL", what, f.ma, atomic_read(&f.calls)); atomic_set(&f.calls, 0); }
@@ -35,7 +41,7 @@ static int __init t_init(void)
 
 	pdev = platform_device_register_simple("fake-tcpc", -1, NULL, 0);
 	f.tcpc = (struct tcpc_dev) { .init = f_ok, .get_vbus = f_get_vbus, .set_cc = f_set_cc, .get_cc = f_get_cc, .set_polarity = f_pol,
-		.set_vconn = f_bool, .set_vbus = f_vbus, .set_pd_rx = f_bool, .set_roles = f_roles, .pd_transmit = f_tx, .set_current_limit = f_limit };
+		.set_vconn = f_bool, .set_vbus = f_vbus, .set_pd_rx = f_bool, .set_roles = f_roles, .pd_transmit = f_tx, .set_current_limit = f_limit, .enable_auto_vbus_discharge = f_auto };
 	f.tcpc.fwnode = fwnode_create_software_node(props, NULL);
 	f.port = tcpm_register_port(&pdev->dev, &f.tcpc);
 	if (IS_ERR(f.port)) { pr_info("tcpm-test: FAIL register %pe\n", f.port); return PTR_ERR(f.port); }
@@ -60,6 +66,15 @@ static int __init t_init(void)
 	msleep(50); pr_info("tcpm-test: %d missed\n", missed); check("200 lasting changes, none missed", !missed && atomic_read(&f.calls) == 200); }
 	rp(TYPEC_CC_RP_3_0); usleep_range(3000, 3300); f.vbus = false; rp(TYPEC_CC_OPEN); tcpm_vbus_change(f.port); msleep(500); check("unplugged right after a change", f.ma == 0);
 	attach(); check("plugged in again", f.ma == 3000);
+	/* a rise has to last by itself: from the lowest value to 1.5 A, with 3 A for 4 ms just when the time is over */
+	{ int bad = 0; for (i = 0; i < 10; i++) { rp(TYPEC_CC_RP_DEF); msleep(60); f.max = 0; rp(TYPEC_CC_RP_1_5); usleep_range(13000, 13100); rp(TYPEC_CC_RP_3_0); usleep_range(4000, 4100); rp(TYPEC_CC_RP_1_5); msleep(60); bad += f.max != 1500 || f.ma != 1500; }
+	pr_info("tcpm-test: %d of 10 wrong\n", bad); check("a short 3 A is not taken", !bad); }
+	/* the timer runs out while the source is back at 3 A, and then it dips again */
+	{ int bad = 0; for (i = 0; i < 10; i++) { rp(TYPEC_CC_RP_3_0); msleep(60); atomic_set(&f.calls, 0); rp(TYPEC_CC_RP_1_5); usleep_range(10000, 10100); f.trick = true; f.dip = 0; tcpm_cc_change(f.port); while (!READ_ONCE(f.dip)) usleep_range(100, 200); msleep(2); rp(TYPEC_CC_RP_3_0); msleep(60); bad += f.first && ktime_ms_delta(f.first, f.dip) < 10; }	/* this thread may be late, then 1.5 A is right */
+	pr_info("tcpm-test: %d of 10 wrong\n", bad); check("a dip after a late timer is ignored", !bad && f.ma == 3000); }
+	/* with automatic VBUS discharge, CC goes away before VBUS */
+	f.vbus = false; rp(TYPEC_CC_OPEN); tcpm_vbus_change(f.port); msleep(500); f.autodis = true; attach(); check("attached with automatic discharge", f.ma == 3000);
+	rp(TYPEC_CC_OPEN); msleep(5); check("no current without CC", f.ma == 0); rp(TYPEC_CC_RP_3_0); msleep(100); check("CC is back", f.ma == 3000);
 	rp(TYPEC_CC_RP_1_5); tcpm_unregister_port(f.port); msleep(100); pr_info("tcpm-test: PASS removed right after a change\n");
 	fwnode_remove_software_node(f.tcpc.fwnode); platform_device_unregister(pdev);
 	return -ENODEV;

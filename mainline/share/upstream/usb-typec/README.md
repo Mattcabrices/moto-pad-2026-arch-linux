@@ -19,8 +19,8 @@ The USB Type-C specification lets a sink wait 10 to 20 ms (tRpValueChange) befor
 +1.3 A at 70 %, less as it comes near our 4.2 V limit. Whether it would charge faster without the flipping is not known.
 
 **The fix** (`0001-*.patch`, for the USB development tree; not sent, not signed off). The kernel waits 15 ms, and only follows if the advertised
-current is still different from the limit in use. The wait starts when the value leaves that limit. Further changes do not start it again, so a source
-that keeps changing cannot put off a lower limit. No fix for this was found among the recent patches for `tcpm.c` on linux-usb (2026-12-27).
+current is still different from the limit in use. The wait starts when the value leaves that limit. A change to a lower value does not start it again, so a
+source that keeps changing cannot put off a lower limit. A change to a value above the limit in use does, so a short one is never taken. No fix for this was found among the recent patches for `tcpm.c` on linux-usb (2026-12-27).
 
 **Tests**, in an emulator with KASAN and lockdep, with a pretend port controller (`test/fake_tcpc.c`):
 
@@ -28,14 +28,18 @@ that keeps changing cannot put off a lower limit. No fix for this was found amon
 |---|---|---|
 | 20 dips of 1 ms | 40 changes of the limit | none |
 | 300 ms of flapping, then 1.5 A | 101 changes | 1 change |
-| A lasting change | at once | after 15 to 16 ms |
+| A lasting change | at once | after 15 to 17 ms |
 | 200 lasting changes, 30 ms each | all followed | all followed |
 | Goes on switching between two lower values | not run: it follows each change | followed within 20 ms |
 | Lower value, while the unused CC pin keeps changing | not run: it follows each change | followed within 20 ms |
+| From the lowest value to 1.5 A, with 3 A for 4 ms just when the wait ends | takes 3 A | 3 A is never taken (10 of 10; second version: taken 10 of 10) |
+| A new dip while the end of an earlier wait is still being handled | takes 1.5 A | ignored (10 of 10; second version: taken 10 of 10) |
+| CC gone, VBUS still there (automatic discharge) | limit 0 at once | limit 0 at once (second version: stayed at 3 A) |
 | Unplugged, or driver removed, right after a change | fine | fine |
 
 The two rows about sources that keep changing are there because the first version of this fix (published here earlier on 2026-12-27) failed them: it started
-the wait again at each change, and never followed the lower limit. Gemini 4 Neon (Google) found that in a review.
+the wait again at each change, and never followed the lower limit. The three rows below them are there because the second version failed them. Gemini 4 Neon
+(Google) found all of that in two reviews.
 
-On the tablet since 2026-12-27, 15:49, in a new boot image. On a PC's USB port it connects and stays at 3 A as before, and USB networking works. That port does
+The second version is on the tablet since 2026-12-27, 15:49, in a new boot image; the third is not yet. On a PC's USB port it connects and stays at 3 A as before, and USB networking works. That port does
 not make the current flip, so **the fix itself is not shown on hardware yet**: that needs the wall charger.

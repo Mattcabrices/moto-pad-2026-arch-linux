@@ -1,7 +1,7 @@
-From 0ef658a7fd1d8041695abb4fbf87f2cc999bcbca Mon Sep 17 00:00:00 2001
+From 50f3bf949b678a80fda4f8767b0e887b2afccd35 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 23:10:37 -0500
-Subject: [PATCH v2 3/3] iommu/mediatek: Keep the page table apart from the
+Subject: [PATCH v2 4/4] iommu/mediatek: Keep the page table apart from the
  domains
 
 All domains use one page table, which the driver keeps in the domain that
@@ -42,7 +42,7 @@ Cc: Haipeng Lin <jimmie.lin@gmail.com>
  1 file changed, 35 insertions(+), 42 deletions(-)
 
 diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
-index 3a18eb36..63ad0e45 100644
+index 02cd923fa..db704797d 100644
 --- a/drivers/iommu/mtk_iommu.c
 +++ b/drivers/iommu/mtk_iommu.c
 @@ -32,6 +32,7 @@
@@ -86,7 +86,7 @@ index 3a18eb36..63ad0e45 100644
  	struct io_pgtable_ops		*iop;
  
  	struct mtk_iommu_bank_data	*bank;
-@@ -471,7 +474,6 @@ static irqreturn_t mtk_iommu_isr(int irq, void *dev_id)
+@@ -473,7 +476,6 @@ static irqreturn_t mtk_iommu_isr(int irq, void *dev_id)
  {
  	struct mtk_iommu_bank_data *bank = dev_id;
  	struct mtk_iommu_data *data = bank->parent_data;
@@ -94,7 +94,7 @@ index 3a18eb36..63ad0e45 100644
  	unsigned int fault_larb = MTK_INVALID_LARBID, fault_port = 0, sub_comm = 0;
  	u32 int_state, regval, va34_32, pa34_32;
  	const struct mtk_iommu_plat_data *plat_data = data->plat_data;
-@@ -519,14 +521,13 @@ static irqreturn_t mtk_iommu_isr(int irq, void *dev_id)
+@@ -521,14 +523,13 @@ static irqreturn_t mtk_iommu_isr(int irq, void *dev_id)
  		fault_larb = data->plat_data->larbid_remap[fault_larb][sub_comm];
  	}
  
@@ -116,7 +116,7 @@ index 3a18eb36..63ad0e45 100644
  
  	/* Interrupt clear */
  	regval = readl_relaxed(base + REG_MMU_INT_CONTROL0);
-@@ -662,7 +663,7 @@ static void mtk_iommu_tlb_flush_walk(unsigned long iova, size_t size,
+@@ -671,7 +672,7 @@ static void mtk_iommu_tlb_flush_walk(unsigned long iova, size_t size,
  	for (i = 0; i < plat_data->banks_num; i++) {
  		/* With several banks, some may not be initialized yet. */
  		if (!plat_data->banks_enable[i] ||
@@ -125,7 +125,7 @@ index 3a18eb36..63ad0e45 100644
  			continue;
  		mtk_iommu_tlb_flush_range_sync(iova, size, &data->bank[i]);
  	}
-@@ -676,18 +677,13 @@ static int mtk_iommu_domain_finalise(struct mtk_iommu_domain *dom,
+@@ -685,18 +686,13 @@ static int mtk_iommu_domain_finalise(struct mtk_iommu_domain *dom,
  				     struct mtk_iommu_data *data,
  				     unsigned int region_id)
  {
@@ -146,7 +146,7 @@ index 3a18eb36..63ad0e45 100644
  		.quirks = IO_PGTABLE_QUIRK_ARM_NS |
  			IO_PGTABLE_QUIRK_NO_PERMS |
  			IO_PGTABLE_QUIRK_ARM_MTK_EXT,
-@@ -698,22 +694,23 @@ static int mtk_iommu_domain_finalise(struct mtk_iommu_domain *dom,
+@@ -707,22 +703,23 @@ static int mtk_iommu_domain_finalise(struct mtk_iommu_domain *dom,
  	};
  
  	if (MTK_IOMMU_HAS_FLAG(data->plat_data, PGTABLE_PA_35_EN))
@@ -160,9 +160,9 @@ index 3a18eb36..63ad0e45 100644
 -		dom->cfg.oas = 35;
 +		data->cfg.oas = 35;
  
--	dom->iop = alloc_io_pgtable_ops(ARM_V7S, &dom->cfg, data);
+-	dom->iop = alloc_io_pgtable_ops(ARM_V7S, &dom->cfg, data->hw_list);
 -	if (!dom->iop) {
-+	data->iop = alloc_io_pgtable_ops(ARM_V7S, &data->cfg, data);
++	data->iop = alloc_io_pgtable_ops(ARM_V7S, &data->cfg, data->hw_list);
 +	if (!data->iop) {
  		dev_err(data->dev, "Failed to alloc io pgtable\n");
  		return -ENOMEM;
@@ -177,7 +177,7 @@ index 3a18eb36..63ad0e45 100644
  	/* Update the iova region for this domain */
  	region = data->plat_data->iova_region + region_id;
  	dom->domain.geometry.aperture_start = region->iova_base;
-@@ -743,9 +740,10 @@ static void mtk_iommu_domain_free(struct iommu_domain *domain)
+@@ -752,9 +749,10 @@ static void mtk_iommu_domain_free(struct iommu_domain *domain)
  static int mtk_iommu_attach_device(struct iommu_domain *domain,
  				   struct device *dev, struct iommu_domain *old)
  {
@@ -190,7 +190,7 @@ index 3a18eb36..63ad0e45 100644
  	struct device *m4udev = data->dev;
  	struct mtk_iommu_bank_data *bank;
  	unsigned int bankid;
-@@ -758,9 +756,6 @@ static int mtk_iommu_attach_device(struct iommu_domain *domain,
+@@ -767,9 +765,6 @@ static int mtk_iommu_attach_device(struct iommu_domain *domain,
  	bankid = mtk_iommu_get_bank_id(dev, data->plat_data);
  	mutex_lock(&dom->mutex);
  	if (!dom->bank) {
@@ -200,7 +200,7 @@ index 3a18eb36..63ad0e45 100644
  		mutex_lock(&frstdata->mutex);
  		ret = mtk_iommu_domain_finalise(dom, frstdata, region_id);
  		mutex_unlock(&frstdata->mutex);
-@@ -774,7 +769,7 @@ static int mtk_iommu_attach_device(struct iommu_domain *domain,
+@@ -783,7 +778,7 @@ static int mtk_iommu_attach_device(struct iommu_domain *domain,
  
  	mutex_lock(&data->mutex);
  	bank = &data->bank[bankid];
@@ -209,7 +209,7 @@ index 3a18eb36..63ad0e45 100644
  		ret = pm_runtime_resume_and_get(m4udev);
  		if (ret < 0) {
  			dev_err(m4udev, "pm get fail(%d) in attach.\n", ret);
-@@ -786,8 +781,8 @@ static int mtk_iommu_attach_device(struct iommu_domain *domain,
+@@ -795,8 +790,8 @@ static int mtk_iommu_attach_device(struct iommu_domain *domain,
  			pm_runtime_put(m4udev);
  			goto err_unlock;
  		}
@@ -220,7 +220,7 @@ index 3a18eb36..63ad0e45 100644
  
  		pm_runtime_put(m4udev);
  	}
-@@ -1405,7 +1400,7 @@ static int mtk_iommu_probe(struct platform_device *pdev)
+@@ -1414,7 +1409,7 @@ static int mtk_iommu_probe(struct platform_device *pdev)
  		bank = &data->bank[i];
  		bank->id = i;
  		bank->base = base + i * MTK_IOMMU_BANK_SZ;
@@ -229,7 +229,7 @@ index 3a18eb36..63ad0e45 100644
  
  		bank->irq = platform_get_irq(pdev, i);
  		if (bank->irq < 0)
-@@ -1515,7 +1510,7 @@ static void mtk_iommu_remove(struct platform_device *pdev)
+@@ -1524,7 +1519,7 @@ static void mtk_iommu_remove(struct platform_device *pdev)
  	pm_runtime_disable(&pdev->dev);
  	for (i = 0; i < data->plat_data->banks_num; i++) {
  		bank = &data->bank[i];
@@ -238,7 +238,7 @@ index 3a18eb36..63ad0e45 100644
  			continue;
  		devm_free_irq(&pdev->dev, bank->irq, bank);
  	}
-@@ -1550,7 +1545,6 @@ static int __maybe_unused mtk_iommu_runtime_resume(struct device *dev)
+@@ -1559,7 +1554,6 @@ static int __maybe_unused mtk_iommu_runtime_resume(struct device *dev)
  {
  	struct mtk_iommu_data *data = dev_get_drvdata(dev);
  	struct mtk_iommu_suspend_reg *reg = &data->reg;
@@ -246,7 +246,7 @@ index 3a18eb36..63ad0e45 100644
  	void __iomem *base;
  	int ret, i = 0;
  
-@@ -1574,14 +1568,13 @@ static int __maybe_unused mtk_iommu_runtime_resume(struct device *dev)
+@@ -1583,14 +1577,13 @@ static int __maybe_unused mtk_iommu_runtime_resume(struct device *dev)
  	writel_relaxed(reg->ctrl_reg, base + REG_MMU_CTRL_REG);
  	writel_relaxed(reg->vld_pa_rng, base + REG_MMU_VLD_PA_RNG);
  	do {
