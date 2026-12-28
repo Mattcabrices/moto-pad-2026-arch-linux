@@ -51,7 +51,7 @@ has only been tested on the XT2575-4.
 | USB | Network gadget (SSH over USB) |
 | Web server | Caddy + Node (Express) + SQLite + React starter site on port 80; Cloudflare Tunnel (`cloudflared`) to publish it without port forwarding; Codex CLI. See [Web server](#web-server) |
 | Extras | Screen off with the power button (hold 4 s to power off) and after 5 minutes idle (`config/screen/`). On-screen keyboard (squeekboard) in the GPU desktop, Xwayland for X11 apps, Claude Code. Arch boot logo (`config/logo/`) |
-| Not working | Camera, modem. Hardware video decoding for HEVC in Chromium, and for VP9/AV1 in Firefox |
+| Not working | Camera ([sensors found, and a power fix for mainline](mainline/share/camera/)), modem. Hardware video decoding for HEVC in Chromium, and for VP9/AV1 in Firefox |
 
 [Vendor-kernel desktop screenshot](shots/labwc-xfce4.png) ·
 [GPU/browser screenshots](shots/) · [Numbered build scripts](scripts/)

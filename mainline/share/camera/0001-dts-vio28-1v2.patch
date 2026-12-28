@@ -1,0 +1,45 @@
+Subject: [PATCH] arm64: dts: mediatek: mt6835-lenovo-sycamore: Limit VIO28 to 1.2 V
+
+VIO28 is the core supply (DVDD) of both camera sensors, an SC820ACS and an
+SC520CS, and the vendor's device tree fixes it at 1.2 V. It is not
+described here, so the kernel leaves it as it finds it: enabled at 2.8 V,
+more than twice what the sensors are meant to get.
+
+Describe it with its real voltage. The regulator core then sets 1.2 V when
+the PMIC driver probes, and switches the output off after boot because
+nothing uses it yet.
+
+Found by reading the PMIC registers on the tablet. With the output at
+1.2 V both sensors answer with their chip IDs.
+---
+--- a/arch/arm64/boot/dts/mediatek/mt6835-lenovo-sycamore.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6835-lenovo-sycamore.dts
+@@ -762,8 +762,8 @@
+ 		};
+ 
+ 		/*
+-		 * Only outputs with a consumer are described: outputs described
+-		 * without one would be switched off once the driver can do so.
++		 * Outputs that are described but have no consumer are switched
++		 * off after boot. Only vio28 is meant to be.
+ 		 */
+ 		regulators {
+ 			compatible = "mediatek,mt6377-regulator";
+@@ -835,6 +835,17 @@
+ 				regulator-min-microvolt = <2800000>;
+ 				regulator-max-microvolt = <2800000>;
+ 			};
++
++			/*
++			 * Core supply of both camera sensors: 1.2 V despite its
++			 * name. It is on at 2.8 V when the kernel starts.
++			 */
++			mt6377_vio28: vio28 {
++				regulator-name = "vio28";
++				regulator-min-microvolt = <1200000>;
++				regulator-max-microvolt = <1200000>;
++				regulator-enable-ramp-delay = <200>;
++			};
+ 		};
+ 
+ 		/*
