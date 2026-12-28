@@ -7,11 +7,12 @@ By Matt Cabrices, for the Moto Pad 2026 (MT6835) on
 and the place of the alias come from that review) and pointed out that the undocumented USB bit cannot go upstream, which led to finding the one setting that matters. The decoder also uses Venkat Yadlapati's fixes for
 the VCP mailbox driver.
 
-Only `iommu-fix/` has been sent to the kernel mailing lists so far. Status of 2026-12-27:
+`iommu-fix/` (version 1) and `bluetooth-l2cap/` have been sent to the kernel mailing lists so far. Status of 2026-12-27:
 
 | Folder | What it is | Status |
 |---|---|---|
 | `iommu-fix/` | Three use-after-frees in mainline's MediaTek IOMMU driver | **Sent to the kernel mailing lists on 2026-12-26 (v1, `0001-*`).** Waiting for review. The `v2-*` files are the next version, not sent yet: three patches. They also drop the references if the probe fails, flush table walks before a page table is freed (missing since 2021, found by Gemini 4 Neon), and fix a use-after-free of the page table's owner. Tested in an emulator with KASAN, and all run on the tablet since 2026-12-27, where each fix also had a test of its own (the bugs themselves were only seen in the emulator) |
+| `bluetooth-l2cap/` | Three bugs in how Linux puts received Bluetooth data together: a use-after-free during disconnect, and very long frames that get lost | **Sent to the Bluetooth and kernel mailing lists on 2026-12-27 (v1).** Waiting for review. Found by Gemini 4 Neon. Tested in an emulator and on the tablet with a pretend controller, and BlueZ's own test suites pass. Not specific to this tablet |
 | `usb-dts/` | The USB stall fix: one line, `mediatek,pre-emphasis = <3>` | For the tablet's board file, on top of jimmielin's tree without its patches 0296 to 0298 |
 | `usb/` | A new property for the receiver squelch threshold | **Held back.** Pre-emphasis alone fixes the stall, so there is no proof yet that a board needs this |
 | `vdec-rfc/` | The hardware video decoder, 11 patches and a cover letter | Runs on the tablet: 511 of 656 official test streams exact, the rest is explained in the cover letter. Since 2026-12-27 it also tells players when only the visible part of the picture changes, and what Gemini 4 Neon found in a review of the driver is fixed. A draft for discussion, not signed off yet; needs the MT6835 basics in mainline first |
