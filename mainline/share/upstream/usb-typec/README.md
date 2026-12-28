@@ -22,6 +22,17 @@ The USB Type-C specification lets a sink wait 10 to 20 ms (tRpValueChange) befor
 current is still different from the limit in use. The wait starts when the value leaves that limit. A change to a lower value does not start it again, so a
 source that keeps changing cannot put off a lower limit. A change to a value above the limit in use does, so a short one is never taken. No fix for this was found among the recent patches for `tcpm.c` on linux-usb (2026-12-27).
 
+**Version 2** (`v2-0001-*.patch`, a draft: not sent, not signed off). Sashiko, the automatic review of the USB list, raised four points about version 1 on 2026-12-27. All four are right, and
+the new version passes a test for each. Gemini 4 Neon found nothing wrong in it. It has not run on the tablet yet.
+
+| | Version 1 | Version 2 |
+|---|---|---|
+| A port controller that needs 60 ms to find the limit of default Rp (`fusb302` with extcon is like that) | asked twice, 147 ms | asked once, 79 ms |
+| The same, five short dips | asked 10 times | not asked |
+| A second drop, handled just when the wait for the first one ends | waits again, up to 44 ms | up to 24 ms |
+| A lasting rise, while the unused CC pin keeps changing | not followed until that ends | followed after 19 ms |
+| 3 A for 12 ms, then the lowest value for 8 ms, with 1.5 A in use | takes the lowest value (10 of 10) | ignored (10 of 10) |
+
 **Tests**, in an emulator with KASAN and lockdep, with a pretend port controller (`test/fake_tcpc.c`):
 
 | | Before | With the fix |

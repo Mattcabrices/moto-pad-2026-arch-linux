@@ -7,7 +7,7 @@
 #include <linux/usb/pd.h>
 #include <linux/usb/tcpm.h>
 
-static struct { struct tcpc_dev tcpc; struct tcpm_port *port; enum typec_cc_status cc, cc2; bool vbus; atomic_t calls; u32 ma; ktime_t at; u32 max; bool trick, autodis; ktime_t dip, first; } f;
+static struct { struct tcpc_dev tcpc; struct tcpm_port *port; enum typec_cc_status cc, cc2; bool vbus; atomic_t calls; u32 ma; ktime_t at; u32 max; bool trick, autodis; ktime_t dip, first; int slow; atomic_t asked; bool late; } f;
 
 static int f_ok(struct tcpc_dev *d) { return 0; }
 static int f_get_vbus(struct tcpc_dev *d) { return f.vbus; }
@@ -15,9 +15,12 @@ static int f_set_cc(struct tcpc_dev *d, enum typec_cc_status cc) { return 0; }
 static void rp(enum typec_cc_status cc);
 static int f_get_cc(struct tcpc_dev *d, enum typec_cc_status *a, enum typec_cc_status *b) {
 	*a = f.cc; *b = f.cc2;
+	if (f.late) { f.late = false; msleep(10); }	/* the timer runs out in here, before the change is seen */
 	if (f.trick) { f.trick = false; msleep(8); *a = TYPEC_CC_RP_3_0; f.cc = TYPEC_CC_RP_1_5; f.first = 0; tcpm_cc_change(f.port); WRITE_ONCE(f.dip, ktime_get()); }	/* the timer runs out in here; then two changes at once */
 	return 0;
 }
+/* like fusb302 with extcon: slow, whatever it finds */
+static int f_get_limit(struct tcpc_dev *d) { atomic_inc(&f.asked); if (f.slow) msleep(f.slow); return f.slow ? 500 : 0; }
 static int f_auto(struct tcpc_dev *d, bool on) { return f.autodis ? 0 : -EOPNOTSUPP; }
 static int f_pol(struct tcpc_dev *d, enum typec_cc_polarity p) { return 0; }
 static int f_bool(struct tcpc_dev *d, bool on) { return 0; }
@@ -41,7 +44,7 @@ static int __init t_init(void)
 
 	pdev = platform_device_register_simple("fake-tcpc", -1, NULL, 0);
 	f.tcpc = (struct tcpc_dev) { .init = f_ok, .get_vbus = f_get_vbus, .set_cc = f_set_cc, .get_cc = f_get_cc, .set_polarity = f_pol,
-		.set_vconn = f_bool, .set_vbus = f_vbus, .set_pd_rx = f_bool, .set_roles = f_roles, .pd_transmit = f_tx, .set_current_limit = f_limit, .enable_auto_vbus_discharge = f_auto };
+		.set_vconn = f_bool, .set_vbus = f_vbus, .set_pd_rx = f_bool, .set_roles = f_roles, .pd_transmit = f_tx, .set_current_limit = f_limit, .get_current_limit = f_get_limit, .enable_auto_vbus_discharge = f_auto };
 	f.tcpc.fwnode = fwnode_create_software_node(props, NULL);
 	f.port = tcpm_register_port(&pdev->dev, &f.tcpc);
 	if (IS_ERR(f.port)) { pr_info("tcpm-test: FAIL register %pe\n", f.port); return PTR_ERR(f.port); }
@@ -72,6 +75,21 @@ static int __init t_init(void)
 	/* the timer runs out while the source is back at 3 A, and then it dips again */
 	{ int bad = 0; for (i = 0; i < 10; i++) { rp(TYPEC_CC_RP_3_0); msleep(60); atomic_set(&f.calls, 0); rp(TYPEC_CC_RP_1_5); usleep_range(10000, 10100); f.trick = true; f.dip = 0; tcpm_cc_change(f.port); while (!READ_ONCE(f.dip)) usleep_range(100, 200); msleep(2); rp(TYPEC_CC_RP_3_0); msleep(60); bad += f.first && ktime_ms_delta(f.first, f.dip) < 10; }	/* this thread may be late, then 1.5 A is right */
 	pr_info("tcpm-test: %d of 10 wrong\n", bad); check("a dip after a late timer is ignored", !bad && f.ma == 3000); }
+	/* from here on: what the review of version 1 on the list asked about */
+	rp(TYPEC_CC_RP_1_5); msleep(60); t = ktime_get(); ms = -1; f.ma = 0;	/* a rise, while the unused pin keeps changing */
+	for (i = 0; i < 100; i++) { f.cc2 = i & 1 ? TYPEC_CC_RP_DEF : TYPEC_CC_OPEN; rp(TYPEC_CC_RP_3_0); usleep_range(3000, 3300); if (ms < 0 && f.ma == 3000) ms = ktime_ms_delta(ktime_get(), t); }
+	f.cc2 = TYPEC_CC_OPEN; rp(TYPEC_CC_RP_3_0); msleep(60); pr_info("tcpm-test: 3 A after %lld ms\n", ms); check("rise with changes on the unused pin", ms >= 10 && ms < 30 && f.ma == 3000);
+	/* 3 A for 12 ms, then the lowest value for 8 ms: neither lasted */
+	{ int bad = 0; for (i = 0; i < 10; i++) { rp(TYPEC_CC_RP_1_5); msleep(60); atomic_set(&f.calls, 0); rp(TYPEC_CC_RP_3_0); usleep_range(12000, 12100); rp(TYPEC_CC_RP_DEF); usleep_range(8000, 8100); rp(TYPEC_CC_RP_1_5); msleep(60); bad += !!atomic_read(&f.calls); }
+	pr_info("tcpm-test: %d of 10 wrong\n", bad); check("a short low value after a short high one", !bad); }
+	/* a second drop is handled just when the wait of the first one ends */
+	{ int bad = 0; s64 worst = 0; for (i = 0; i < 10; i++) { rp(TYPEC_CC_RP_3_0); msleep(60); f.first = 0; t = ktime_get(); rp(TYPEC_CC_RP_1_5); usleep_range(9000, 9100); f.late = true; rp(TYPEC_CC_RP_DEF); msleep(80); ms = ktime_ms_delta(f.first, t); worst = max(worst, ms); bad += ms > 26; }
+	pr_info("tcpm-test: %d of 10 late, slowest %lld ms\n", bad, worst); check("a second drop at the end of the wait", !bad); }
+	/* a controller that needs 60 ms to find the limit of the lowest value */
+	f.slow = 60; rp(TYPEC_CC_RP_3_0); msleep(100); atomic_set(&f.asked, 0); f.first = 0; t = ktime_get(); rp(TYPEC_CC_RP_DEF); msleep(300); ms = ktime_ms_delta(f.first, t);
+	pr_info("tcpm-test: asked %d times, 500 mA after %lld ms\n", atomic_read(&f.asked), ms); check("slow controller asked once", f.ma == 500 && atomic_read(&f.asked) == 1);
+	atomic_set(&f.asked, 0); for (i = 0; i < 5; i++) { rp(TYPEC_CC_RP_3_0); usleep_range(3000, 3100); rp(TYPEC_CC_RP_DEF); msleep(200); }
+	pr_info("tcpm-test: asked %d times\n", atomic_read(&f.asked)); check("slow controller not asked for dips", f.ma == 500 && !atomic_read(&f.asked)); f.slow = 0; rp(TYPEC_CC_RP_3_0); msleep(200); atomic_set(&f.calls, 0);
 	/* with automatic VBUS discharge, CC goes away before VBUS */
 	f.vbus = false; rp(TYPEC_CC_OPEN); tcpm_vbus_change(f.port); msleep(500); f.autodis = true; attach(); check("attached with automatic discharge", f.ma == 3000);
 	rp(TYPEC_CC_OPEN); msleep(5); check("no current without CC", f.ma == 0); rp(TYPEC_CC_RP_3_0); msleep(100); check("CC is back", f.ma == 3000);
