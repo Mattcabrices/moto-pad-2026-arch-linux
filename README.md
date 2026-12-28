@@ -17,7 +17,7 @@ not an accepted upstream driver.
 
 | Area | Current evidence and limits |
 | --- | --- |
-| Base system | Mainline Linux 7.4 on jimmielin's port; Bluetooth uses that port's driver. USB Power Delivery is not available yet. |
+| Base system | Mainline Linux 7.4 on jimmielin's port; Bluetooth uses that port's driver. USB-C charging works at 5 V, drawing up to 3 A from the charger; the battery has taken up to about 1.4 A in tests. Faster 9 V charging is missing because USB Power Delivery is not available yet. |
 | Hardware video | H.264, HEVC and VP9 through V4L2 in mpv and Firefox; 8-bit video up to 2560×1440. No AV1, 4K, 10-bit, encoding or protected video. |
 | Decoder checks | 1080p H.264/HEVC/VP9 compared frame by frame with software; four concurrent videos, seeking, stream size changes, reloads and five sleep cycles. V4L2 streaming compliance: 55/55 for each of the three codecs. A separate one-hour run completed 1,231 videos with three decoders and no error. |
 | Still open | Long sleep and other tablet variants are untested. Conformance streams expose unsupported formats and some incorrect-output cases; the detailed results and limits are documented below. |
