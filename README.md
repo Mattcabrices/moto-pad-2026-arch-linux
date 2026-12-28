@@ -1,17 +1,43 @@
 # Arch Linux on the Moto Pad 2026 (Lenovo Idea Tab)
 
-A lightweight Arch Linux ARM + XFCE system for the **Motorola Moto Pad 2026** (XT2575-4, `sycamore_row_5G`,
-MediaTek Dimensity 6300 / MT6835, Mali-G57 MC2), running from the tablet's internal storage with the stock
-Android vendor kernel modules. The Moto Pad 2026 is a rebrand of the **Lenovo Idea Tab**; that tablet will likely
-need only small changes, but this has only been tested on the XT2575-4.
+I run Arch Linux ARM on the **Motorola Moto Pad 2026** (XT2575-4,
+`sycamore_row_5G`, MediaTek Dimensity 6300 / MT6835, Mali-G57 MC2). The current
+system runs **mainline Linux 7.4**, building on
+[jimmielin's tablet port](https://github.com/jimmielin/xt2575-mainline-linux).
+My work here includes a hardware video decoder and the earlier Android-vendor-kernel
+desktop, with its build scripts, driver bridges and device research.
 
-By **Matt Cabrices**, built with Claude Code (Anthropic), November 2026.
+By **Matt Cabrices**, built with Claude Code (Anthropic), starting November 2026.
 
-Bootloader unlock (a prerequisite): [moto-pad-2026-xt2575-4-unlock](https://github.com/Mattcabrices/moto-pad-2026-xt2575-4-unlock).
+## Current mainline status — experimental
 
-## Status
+Tested on **one XT2575-4**, not the other Lenovo Idea Tab variants. The newer
+decoder has run on this tablet since December 26, 2026; it is draft kernel work,
+not an accepted upstream driver.
 
-The tablet now runs mainline Linux 7.4 (see [Mainline Linux and hardware video](#mainline-linux-and-hardware-video-experimental)); this table describes the earlier 5.15 system, which is still documented here.
+| Area | Current evidence and limits |
+| --- | --- |
+| Base system | Mainline Linux 7.4 on jimmielin's port; Bluetooth uses that port's driver. USB Power Delivery is not available yet. |
+| Hardware video | H.264, HEVC and VP9 through V4L2 in mpv and Firefox; 8-bit video up to 2560×1440. No AV1, 4K, 10-bit, encoding or protected video. |
+| Decoder checks | 1080p H.264/HEVC/VP9 compared frame by frame with software; four concurrent videos, seeking, stream size changes, reloads and five sleep cycles. V4L2 streaming compliance: 55/55 for each of the three codecs. A separate one-hour run completed 1,231 videos with three decoders and no error. |
+| Still open | Long sleep and other tablet variants are untested. Conformance streams expose unsupported formats and some incorrect-output cases; the detailed results and limits are documented below. |
+
+[Mainline build instructions, test results and known failures](mainline/video-decode/README.md) ·
+[Draft upstream patches](mainline/share/upstream/README.md) ·
+[Earlier vendor-kernel setup](#earlier-vendor-kernel-setup)
+
+Bootloader unlock is a prerequisite for either path:
+[XT2575-4 unlock guide](https://github.com/Mattcabrices/moto-pad-2026-xt2575-4-unlock).
+
+<a id="status"></a>
+
+## Earlier vendor-kernel setup
+
+The original Arch + XFCE system runs from internal storage using a rebuilt
+Android GKI **5.15.185-archpad** kernel and the stock Android vendor modules.
+The table and setup sections below describe that system, rather than the current
+mainline port. The Moto Pad is a rebrand of the Lenovo Idea Tab, but this setup
+has only been tested on the XT2575-4.
 
 | Area | State |
 | --- | --- |
@@ -27,6 +53,9 @@ The tablet now runs mainline Linux 7.4 (see [Mainline Linux and hardware video](
 | Extras | Screen off with the power button (hold 4 s to power off) and after 5 minutes idle (`config/screen/`). On-screen keyboard (squeekboard) in the GPU desktop, Xwayland for X11 apps, Claude Code. Arch boot logo (`config/logo/`) |
 | Not working | Camera, modem. Hardware video decoding for HEVC in Chromium, and for VP9/AV1 in Firefox |
 
+[Vendor-kernel desktop screenshot](shots/labwc-xfce4.png) ·
+[GPU/browser screenshots](shots/) · [Numbered build scripts](scripts/)
+
 ## Restaurant dashboard
 
 This repository also includes a Galla's manager dashboard with sales and forecasts, scheduled order details, catering bookings, an events calendar, and a separate Ask Tony chat.
@@ -35,7 +64,9 @@ This repository also includes a Galla's manager dashboard with sales and forecas
 
 ![Manager dashboard with sales figures blurred](config/web/managers/screenshots/01-morning.jpg)
 
-## How it works (short version)
+<a id="how-it-works-short-version"></a>
+
+## How the vendor-kernel setup works
 
 - **Kernel:** AOSP `kernel/common` rebuilt with Arch-friendly options (`kernel/arch-fragment.config`) while keeping
   the symbol CRCs, so the 300+ stock vendor modules (display, touch, Wi-Fi, audio, GPU) still load.
