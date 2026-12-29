@@ -1,4 +1,4 @@
-From 42e6b2171f2ec0d53f2d859abbc6402ed40092b0 Mon Sep 17 00:00:00 2001
+From f86329d62731acbd7859bc64a6d7ccfa09216ef1 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sun, 27 Dec 2026 21:32:14 -0500
 Subject: [PATCH v2 2/4] iommu/mediatek: Flush the TLB as long as the IOMMU is
@@ -30,7 +30,7 @@ Cc: Haipeng Lin <jimmie.lin@gmail.com>
  1 file changed, 4 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
-index e369e6519..9c4b48100 100644
+index 1ceda2017..8b110a5e6 100644
 --- a/drivers/iommu/mtk_iommu.c
 +++ b/drivers/iommu/mtk_iommu.c
 @@ -417,7 +417,9 @@ static void mtk_iommu_tlb_flush_range_sync(unsigned long iova, size_t size,

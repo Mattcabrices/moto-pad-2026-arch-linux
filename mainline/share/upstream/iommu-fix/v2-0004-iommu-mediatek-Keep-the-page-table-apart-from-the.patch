@@ -1,4 +1,4 @@
-From 78b37727c5fde81b027e39aa3e1a0dd50b2831ce Mon Sep 17 00:00:00 2001
+From 86ff75b407fe53d82bfffbe99284f91139066e0f Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 23:10:37 -0500
 Subject: [PATCH v2 4/4] iommu/mediatek: Keep the page table apart from the
@@ -42,7 +42,7 @@ Cc: Haipeng Lin <jimmie.lin@gmail.com>
  1 file changed, 35 insertions(+), 42 deletions(-)
 
 diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
-index 02cd923fa..db704797d 100644
+index cd9bcac14..e84179908 100644
 --- a/drivers/iommu/mtk_iommu.c
 +++ b/drivers/iommu/mtk_iommu.c
 @@ -32,6 +32,7 @@
@@ -220,7 +220,7 @@ index 02cd923fa..db704797d 100644
  
  		pm_runtime_put(m4udev);
  	}
-@@ -1414,7 +1409,7 @@ static int mtk_iommu_probe(struct platform_device *pdev)
+@@ -1413,7 +1408,7 @@ static int mtk_iommu_probe(struct platform_device *pdev)
  		bank = &data->bank[i];
  		bank->id = i;
  		bank->base = base + i * MTK_IOMMU_BANK_SZ;
@@ -229,7 +229,7 @@ index 02cd923fa..db704797d 100644
  
  		bank->irq = platform_get_irq(pdev, i);
  		if (bank->irq < 0)
-@@ -1524,7 +1519,7 @@ static void mtk_iommu_remove(struct platform_device *pdev)
+@@ -1523,7 +1518,7 @@ static void mtk_iommu_remove(struct platform_device *pdev)
  	pm_runtime_disable(&pdev->dev);
  	for (i = 0; i < data->plat_data->banks_num; i++) {
  		bank = &data->bank[i];
@@ -238,7 +238,7 @@ index 02cd923fa..db704797d 100644
  			continue;
  		devm_free_irq(&pdev->dev, bank->irq, bank);
  	}
-@@ -1559,7 +1554,6 @@ static int __maybe_unused mtk_iommu_runtime_resume(struct device *dev)
+@@ -1558,7 +1553,6 @@ static int __maybe_unused mtk_iommu_runtime_resume(struct device *dev)
  {
  	struct mtk_iommu_data *data = dev_get_drvdata(dev);
  	struct mtk_iommu_suspend_reg *reg = &data->reg;
@@ -246,7 +246,7 @@ index 02cd923fa..db704797d 100644
  	void __iomem *base;
  	int ret, i = 0;
  
-@@ -1583,14 +1577,13 @@ static int __maybe_unused mtk_iommu_runtime_resume(struct device *dev)
+@@ -1582,14 +1576,13 @@ static int __maybe_unused mtk_iommu_runtime_resume(struct device *dev)
  	writel_relaxed(reg->ctrl_reg, base + REG_MMU_CTRL_REG);
  	writel_relaxed(reg->vld_pa_rng, base + REG_MMU_VLD_PA_RNG);
  	do {

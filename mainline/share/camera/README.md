@@ -1,6 +1,33 @@
-# Cameras: a power fix and what is inside
+# Cameras: drivers, a power fix and what is inside
 
-Moto Pad 2026 (XT2575-4, MT6835), Linux 7.4. **The cameras do not work yet.** This is a fix for their power supply and the facts a driver needs.
+Moto Pad 2026 (XT2575-4, MT6835), Linux 7.4. **Both cameras deliver complete pictures with the draft drivers here.** There is no camera app support yet.
+
+## Drivers (draft)
+
+[`driver/camera.patch`](driver/camera.patch) is everything in one patch: the driver for both sensors, the CSI-2 receiver (SENINF), the capture engine (CAMSV), the camera clocks, bindings and device tree nodes. It includes the power fix below. It is for jimmielin/xt2575-mainline-linux with the [decoder patches](../upstream/vdec-rfc/) on top.
+
+On one tablet, 2026-12-28 and 29, raw 10-bit at 30 frames/s:
+
+| | Rear | Front |
+|---|---|---|
+| Size | 3264x2448 | 2592x1944 |
+| Frames checked, all complete and different | 20 of 20 | 20 of 20 |
+| Still good after sleep | yes | yes |
+| `v4l2-compliance`, capture device | 83 of 83 | 83 of 83 |
+| `v4l2-compliance`, sensor | 46 of 46, 2 warnings | 46 of 46, 2 warnings |
+
+The warnings are about a crop that can be read but not set; it is fixed.
+
+**Do not leave out the part in `mtk_iommu.c`.** The capture engine only sends 32-bit addresses. Without that part, it writes to addresses that belong to the screen.
+
+- Options: `CONFIG_VIDEO_SC820ACS`, `CONFIG_VIDEO_MEDIATEK_ISP6S`, `CONFIG_COMMON_CLK_MT6835_CAMSYS`.
+- `/dev/video*` named `mtk-camsv`: input 0 is the rear camera, input 1 the front one. The pictures are raw Bayer data; nothing here turns them into normal ones.
+- [`driver/check-frames.py`](driver/check-frames.py) does the frame check of the table.
+- After a sleep before the drivers are loaded, they also need Eric Chan's patch [PM: sleep: core: Skip inactive links when clearing direct_complete](https://patchwork.kernel.org/project/linux-pm/patch/20261211152825.652122-1-ericchancf@google.com/). Without it, the sensors cannot be powered on.
+
+Not done: autofocus of the rear camera, check of the red and blue order, white balance and exposure control, libcamera. Not signed off, and not sent to the kernel lists: the receiver and capture parts build on Venkat Yadlapati's MT6983 camera series, which is still under review, so they wait for its next version.
+
+Credits: the MT6835 port is by Haipeng Lin ([@jimmielin](https://github.com/jimmielin)). The receiver and capture drivers are based on Venkat Yadlapati's MT6983 series, the MT8365 CAMSV driver by Julien Stephan and others at BayLibre, and the MT8188 series posted by MediaTek. The sensor settings come from MediaTek's GPL drivers for this tablet. By Matt Cabrices, written with Claude (Anthropic).
 
 ## Fix: VIO28 is on at 2.8 V, it should be 1.2 V
 
@@ -25,8 +52,6 @@ To check a tablet: MT6377 register `0x1dcf` bit 0 is the enable, `0x1fa5` the vo
 Other tablets may differ. The stock driver also knows, rear: OV13B10, GC13A0, GC08A8; front: SC820CS, GC05A2, GC08A8.
 
 Supplies, shared by both: VAUD18 at 1.8 V (I/O), VIO28 at 1.2 V (core), VFP at 2.8 V (analog). VIBR at 2.8 V feeds the rear autofocus. Stock order for these two sensors: reset low, I/O, core, analog, clock, reset high.
-
-Still missing: camera clocks, the CSI receiver (SENINF), sensor drivers and the device tree nodes.
 
 ## camid.c
 

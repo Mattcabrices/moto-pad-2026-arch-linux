@@ -1,0 +1,69 @@
+From d001dd95d7b6dfc831fd93d7745d4463804486b4 Mon Sep 17 00:00:00 2001
+From: Matt Cabrices <mattcabrices@gmail.com>
+Date: Sun, 27 Dec 2026 18:58:02 -0500
+Subject: [PATCH bluetooth-next v2 1/3] Bluetooth: L2CAP: Fix UAF on data
+ during disconnect
+
+l2cap_recv_acldata() takes a reference to the l2cap_conn, drops
+hci_dev_lock() and then waits for conn->lock. l2cap_conn_del() can run in
+between, as hci_abort_conn_sync() calls it from the command work queue,
+without waiting for the receive work. It frees conn->rx_skb and leaves the
+pointer, so l2cap_recv_acldata() uses the freed packet if an incomplete
+frame was pending:
+
+  BUG: KASAN: slab-use-after-free in l2cap_recv_acldata+0xbb8/0xda8
+
+  Allocated:
+   l2cap_recv_frag
+   l2cap_recv_acldata
+
+  Freed:
+   l2cap_conn_del
+   l2cap_connect_cfm
+
+Even without a pending frame, nobody would free a packet that is stored in
+the connection after that.
+
+conn->hchan is NULL once l2cap_conn_del() was called, and it is set before
+anyone else can see the connection. Check it under conn->lock, like
+l2cap_register_user() does, and drop the packet.
+
+Reproduced in QEMU with a virtual controller that sends incomplete frames
+and never confirms the disconnect. The window is small: KASAN only reported
+it with a delay of 1 ms added before mutex_lock(). With this patch it stays
+silent.
+
+A test module can also force the order without any change to the kernel, by
+holding conn->lock until both sides wait for it. Without this patch, the
+freed packet is then used in 20 of 20 rounds on an MT6835 tablet, and with
+it in none of 20. QEMU shows the same.
+
+Found by Gemini 4 Neon (Google) in a review. Patch, test and changelog
+written with Claude (Anthropic).
+
+Fixes: b4f82f9ed43a ("Bluetooth: L2CAP: Fix slab-use-after-free Read in l2cap_send_cmd")
+Cc: stable@vger.kernel.org
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
+Signed-off-by: Matt Cabrices <mattcabrices@gmail.com>
+---
+ net/bluetooth/l2cap_core.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/net/bluetooth/l2cap_core.c b/net/bluetooth/l2cap_core.c
+index c2e3327e6..5c806375f 100644
+--- a/net/bluetooth/l2cap_core.c
++++ b/net/bluetooth/l2cap_core.c
+@@ -8677,6 +8677,10 @@ int l2cap_recv_acldata(struct hci_dev *hdev, u16 handle,
+ 
+ 	mutex_lock(&conn->lock);
+ 
++	/* conn->hchan is NULL after l2cap_conn_del() was called */
++	if (!conn->hchan)
++		goto drop;
++
+ 	switch (flags) {
+ 	case ACL_START:
+ 	case ACL_START_NO_FLUSH:
+-- 
+2.98.0
+

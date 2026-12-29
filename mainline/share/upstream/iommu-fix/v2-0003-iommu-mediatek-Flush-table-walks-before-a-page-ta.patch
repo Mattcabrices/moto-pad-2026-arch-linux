@@ -1,4 +1,4 @@
-From 786da7ecd94f97a23702719e2c6c6611996ed738 Mon Sep 17 00:00:00 2001
+From 0c98ac26abf5667571142715680868ec8aeb4b74 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sun, 27 Dec 2026 17:45:02 -0500
 Subject: [PATCH v2 3/4] iommu/mediatek: Flush table walks before a page table
@@ -37,7 +37,7 @@ Cc: Haipeng Lin <jimmie.lin@gmail.com>
  1 file changed, 30 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
-index 9c4b48100..02cd923fa 100644
+index 8b110a5e6..cd9bcac14 100644
 --- a/drivers/iommu/mtk_iommu.c
 +++ b/drivers/iommu/mtk_iommu.c
 @@ -653,6 +653,34 @@ static int mtk_iommu_config(struct mtk_iommu_data *data, struct device *dev,

@@ -1,0 +1,3368 @@
+diff --git a/Documentation/devicetree/bindings/clock/mediatek,mt6835-clock.yaml b/Documentation/devicetree/bindings/clock/mediatek,mt6835-clock.yaml
+index c3b5966..da28255 100644
+--- a/Documentation/devicetree/bindings/clock/mediatek,mt6835-clock.yaml
++++ b/Documentation/devicetree/bindings/clock/mediatek,mt6835-clock.yaml
+@@ -34,6 +34,7 @@ description: |
+ properties:
+   compatible:
+     enum:
++      - mediatek,mt6835-camsys-main
+       - mediatek,mt6835-imp-iic-wrap-c
+       - mediatek,mt6835-imp-iic-wrap-en
+       - mediatek,mt6835-imp-iic-wrap-s
+diff --git a/Documentation/devicetree/bindings/media/i2c/smartsens,sc820acs.yaml b/Documentation/devicetree/bindings/media/i2c/smartsens,sc820acs.yaml
+new file mode 100755
+index 0000000..87613de
+--- /dev/null
++++ b/Documentation/devicetree/bindings/media/i2c/smartsens,sc820acs.yaml
+@@ -0,0 +1,107 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/media/i2c/smartsens,sc820acs.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: SmartSens SC820ACS and SC520CS image sensors
++
++maintainers:
++  - Matt Cabrices <mattcabrices@gmail.com>
++
++description:
++  Raw Bayer image sensors of 8 megapixels (SC820ACS, four data lanes) and 5
++  megapixels (SC520CS, two data lanes), with a MIPI CSI-2 output and an
++  I2C-compatible control bus.
++
++allOf:
++  - $ref: /schemas/media/video-interface-devices.yaml#
++
++properties:
++  compatible:
++    enum:
++      - smartsens,sc520cs
++      - smartsens,sc820acs
++
++  reg:
++    maxItems: 1
++
++  clocks:
++    maxItems: 1
++
++  avdd-supply:
++    description: Analog supply, 2.8 V
++
++  dovdd-supply:
++    description: Digital I/O supply, 1.8 V
++
++  dvdd-supply:
++    description: Digital core supply, 1.2 V
++
++  reset-gpios:
++    maxItems: 1
++
++  port:
++    $ref: /schemas/graph.yaml#/$defs/port-base
++    additionalProperties: false
++
++    properties:
++      endpoint:
++        $ref: /schemas/media/video-interfaces.yaml#
++        unevaluatedProperties: false
++
++        properties:
++          data-lanes:
++            minItems: 2
++            maxItems: 4
++
++          link-frequencies: true
++
++        required:
++          - data-lanes
++          - link-frequencies
++
++    required:
++      - endpoint
++
++required:
++  - compatible
++  - reg
++  - clocks
++  - avdd-supply
++  - dovdd-supply
++  - dvdd-supply
++  - reset-gpios
++  - port
++
++unevaluatedProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/gpio/gpio.h>
++
++    i2c {
++        #address-cells = <1>;
++        #size-cells = <0>;
++
++        camera@36 {
++            compatible = "smartsens,sc820acs";
++            reg = <0x36>;
++            clocks = <&sensor_clk>;
++            avdd-supply = <&vfp>;
++            dovdd-supply = <&vaud18>;
++            dvdd-supply = <&vio28>;
++            reset-gpios = <&pio 26 GPIO_ACTIVE_LOW>;
++            orientation = <1>;
++            rotation = <0>;
++
++            port {
++                endpoint {
++                    data-lanes = <1 2 3 4>;
++                    link-frequencies = /bits/ 64 <342000000>;
++                    remote-endpoint = <&csi_in>;
++                };
++            };
++        };
++    };
++...
+diff --git a/Documentation/devicetree/bindings/media/mediatek,mt6835-camsv.yaml b/Documentation/devicetree/bindings/media/mediatek,mt6835-camsv.yaml
+new file mode 100755
+index 0000000..e274920
+--- /dev/null
++++ b/Documentation/devicetree/bindings/media/mediatek,mt6835-camsv.yaml
+@@ -0,0 +1,85 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/media/mediatek,mt6835-camsv.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: MediaTek MT6835 CAMSV camera DMA engine
++
++maintainers:
++  - Matt Cabrices <mattcabrices@gmail.com>
++
++properties:
++  compatible:
++    const: mediatek,mt6835-camsv
++
++  reg:
++    maxItems: 1
++
++  interrupts:
++    maxItems: 1
++
++  iommus:
++    minItems: 1
++    maxItems: 3
++
++  clocks:
++    maxItems: 6
++
++  clock-names:
++    items:
++      - const: cam
++      - const: tg
++      - const: sv1
++      - const: sv2
++      - const: sv3
++      - const: gals
++
++  power-domains:
++    maxItems: 1
++
++  port:
++    $ref: /schemas/graph.yaml#/properties/port
++    description: Parallel pixel input from the sensor interface
++
++required:
++  - compatible
++  - reg
++  - interrupts
++  - iommus
++  - clocks
++  - clock-names
++  - power-domains
++  - port
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/clock/mediatek,mt6835-clock.h>
++    #include <dt-bindings/interrupt-controller/arm-gic.h>
++    #include <dt-bindings/interrupt-controller/irq.h>
++    #include <dt-bindings/power/mediatek,mt6835-power.h>
++
++    soc {
++        #address-cells = <2>;
++        #size-cells = <2>;
++
++        camera@1a094000 {
++            compatible = "mediatek,mt6835-camsv";
++            reg = <0 0x1a094000 0 0x1000>;
++            interrupts = <GIC_SPI 145 IRQ_TYPE_LEVEL_HIGH 0>;
++            iommus = <&iommu_mm 422>;
++            clocks = <&camsys CLK_CAM_CAM>, <&camsys CLK_CAM_CAMTG>,
++                     <&camsys CLK_CAM_CAMSV1>, <&camsys CLK_CAM_CAMSV2>,
++                     <&camsys CLK_CAM_CAMSV3>, <&camsys CLK_CAM_CAM2MM_GALS>;
++            clock-names = "cam", "tg", "sv1", "sv2", "sv3", "gals";
++            power-domains = <&spm MT6835_POWER_DOMAIN_CAM_MAIN>;
++
++            port {
++                camsv_in: endpoint {
++                    remote-endpoint = <&seninf_out>;
++                };
++            };
++        };
++    };
+diff --git a/Documentation/devicetree/bindings/media/mediatek,mt6835-seninf.yaml b/Documentation/devicetree/bindings/media/mediatek,mt6835-seninf.yaml
+new file mode 100755
+index 0000000..345b503
+--- /dev/null
++++ b/Documentation/devicetree/bindings/media/mediatek,mt6835-seninf.yaml
+@@ -0,0 +1,124 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/media/mediatek,mt6835-seninf.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: MediaTek MT6835 camera sensor interface
++
++maintainers:
++  - Matt Cabrices <mattcabrices@gmail.com>
++
++properties:
++  compatible:
++    const: mediatek,mt6835-seninf
++
++  reg:
++    items:
++      - description: SENINF digital registers
++      - description: CSI receiver analog registers
++
++  reg-names:
++    items:
++      - const: seninf
++      - const: rx
++
++  clocks:
++    maxItems: 5
++
++  clock-names:
++    items:
++      - const: seninf
++      - const: csi0
++      - const: csi1
++      - const: csi2
++      - const: camtm
++
++  power-domains:
++    maxItems: 1
++
++  ports:
++    $ref: /schemas/graph.yaml#/properties/ports
++    patternProperties:
++      '^port@[0-2]$':
++        $ref: /schemas/graph.yaml#/$defs/port-base
++        description: CSI-2 receiver input with the port number matching the physical port
++        unevaluatedProperties: false
++        properties:
++          endpoint:
++            $ref: /schemas/media/video-interfaces.yaml#
++            unevaluatedProperties: false
++            properties:
++              data-lanes:
++                oneOf:
++                  - items:
++                      - const: 1
++                      - const: 2
++                  - items:
++                      - const: 1
++                      - const: 2
++                      - const: 3
++                      - const: 4
++            required:
++              - data-lanes
++    properties:
++      port@3:
++        $ref: /schemas/graph.yaml#/properties/port
++        description: Parallel pixel output to the camera capture engine
++    required:
++      - port@3
++    unevaluatedProperties: false
++
++required:
++  - compatible
++  - reg
++  - reg-names
++  - clocks
++  - clock-names
++  - power-domains
++  - ports
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/clock/mediatek,mt6835-clock.h>
++    #include <dt-bindings/power/mediatek,mt6835-power.h>
++
++    soc {
++        #address-cells = <2>;
++        #size-cells = <2>;
++
++        seninf@1a004000 {
++            compatible = "mediatek,mt6835-seninf";
++            reg = <0 0x1a004000 0 0x7000>, <0 0x11c80000 0 0xc000>;
++            reg-names = "seninf", "rx";
++            clocks = <&camsys CLK_CAM_SENINF>, <&topckgen CLK_TOP_SENINF_SEL>,
++                     <&topckgen CLK_TOP_SENINF1_SEL>, <&topckgen CLK_TOP_SENINF2_SEL>,
++                     <&topckgen CLK_TOP_CAMTM_SEL>;
++            clock-names = "seninf", "csi0", "csi1", "csi2", "camtm";
++            power-domains = <&spm MT6835_POWER_DOMAIN_CAM_MAIN>;
++
++            ports {
++                #address-cells = <1>;
++                #size-cells = <0>;
++
++                port@1 {
++                    reg = <1>;
++
++                    endpoint {
++                        data-lanes = <1 2 3 4>;
++                        remote-endpoint = <&sensor_out>;
++                    };
++                };
++
++                port@3 {
++                    reg = <3>;
++
++                    endpoint {
++                        remote-endpoint = <&camsv_in>;
++                    };
++                };
++            };
++        };
++    };
+diff --git a/Documentation/devicetree/bindings/memory-controllers/mediatek,smi-common.yaml b/Documentation/devicetree/bindings/memory-controllers/mediatek,smi-common.yaml
+index fec7916..b8fa1a4 100644
+--- a/Documentation/devicetree/bindings/memory-controllers/mediatek,smi-common.yaml
++++ b/Documentation/devicetree/bindings/memory-controllers/mediatek,smi-common.yaml
+@@ -43,6 +43,10 @@ description: |
+ properties:
+   compatible:
+     oneOf:
++      - items:
++          # Its registers also hold the bus protection of a power domain.
++          - const: mediatek,mt6835-smi-sub-common
++          - const: syscon
+       - enum:
+           - mediatek,mt2701-smi-common
+           - mediatek,mt2712-smi-common
+@@ -126,6 +130,7 @@ allOf:
+         compatible:
+           contains:
+             enum:
++              - mediatek,mt6835-smi-sub-common
+               - mediatek,mt8189-smi-sub-common
+               - mediatek,mt8195-smi-sub-common
+     then:
+diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+index 3c2dd9e..7bc43fa 100644
+--- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
++++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+@@ -1589,6 +1589,8 @@ patternProperties:
+     description: Skyworks Solutions, Inc.
+   "^smartfiber,.*":
+     description: ShenZhen Smartfiber Technology Co, Ltd.
++  "^smartsens,.*":
++    description: SmartSens Technology (Shanghai) Co., Ltd.
+   "^smartlabs,.*":
+     description: SmartLabs LLC
+   "^smartrg,.*":
+diff --git a/arch/arm64/boot/dts/mediatek/mt6835-lenovo-sycamore.dts b/arch/arm64/boot/dts/mediatek/mt6835-lenovo-sycamore.dts
+index b2577f1..ad8514f 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6835-lenovo-sycamore.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6835-lenovo-sycamore.dts
+@@ -218,6 +218,10 @@ &u2port0 {
+ 	mediatek,pre-emphasis = <3>;	/* vendor: rev6 */
+ };
+ 
++&camsv {
++	status = "okay";
++};
++
+ &disp_pwm {
+ 	status = "okay";
+ };
+@@ -342,6 +346,33 @@ otg_vbus: usb-otg-vbus {
+ 	};
+ };
+ 
++&i2c4 {
++	clock-frequency = <400000>;
++	pinctrl-names = "default";
++	pinctrl-0 = <&i2c4_pins>;
++	status = "okay";
++
++	camera@36 {
++		compatible = "smartsens,sc520cs";
++		reg = <0x36>;
++		clocks = <&topckgen CLK_TOP_CAMTG3_SEL>;
++		reset-gpios = <&pio 27 GPIO_ACTIVE_LOW>;
++		dovdd-supply = <&mt6377_vaud18>;
++		avdd-supply = <&mt6377_vfp>;
++		dvdd-supply = <&mt6377_vio28>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&front_cam_pins>;
++
++		port {
++			front_cam_out: endpoint {
++				data-lanes = <1 2>;
++				link-frequencies = /bits/ 64 <450000000>;
++				remote-endpoint = <&front_cam_in>;
++			};
++		};
++	};
++};
++
+ &i2c6 {
+ 	clock-frequency = <400000>;
+ 	pinctrl-names = "default";
+@@ -440,6 +471,33 @@ typec_hs_ep: endpoint {
+ 	};
+ };
+ 
++&i2c8 {
++	clock-frequency = <400000>;
++	pinctrl-names = "default";
++	pinctrl-0 = <&i2c8_pins>;
++	status = "okay";
++
++	camera@36 {
++		compatible = "smartsens,sc820acs";
++		reg = <0x36>;
++		clocks = <&topckgen CLK_TOP_CAMTG2_SEL>;
++		reset-gpios = <&pio 26 GPIO_ACTIVE_LOW>;
++		dovdd-supply = <&mt6377_vaud18>;
++		avdd-supply = <&mt6377_vfp>;
++		dvdd-supply = <&mt6377_vio28>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&rear_cam_pins>;
++
++		port {
++			rear_cam_out: endpoint {
++				data-lanes = <1 2 3 4>;
++				link-frequencies = /bits/ 64 <342000000>;
++				remote-endpoint = <&rear_cam_in>;
++			};
++		};
++	};
++};
++
+ &i2c9 {
+ 	clock-frequency = <400000>;
+ 	pinctrl-names = "default";
+@@ -531,6 +589,12 @@ pins-mtkaif {
+ 		};
+ 	};
+ 
++	front_cam_pins: front-cam-pins {
++		pins-clock {
++			pinmux = <PINMUX_GPIO90__FUNC_CMMCLK2>;
++		};
++	};
++
+ 	i2c0_pins: i2c0-pins {
+ 		pins-bus {
+ 			pinmux = <PINMUX_GPIO127__FUNC_SCL0>,
+@@ -555,6 +619,14 @@ pins-bus {
+ 		};
+ 	};
+ 
++	i2c4_pins: i2c4-pins {
++		pins-bus {
++			pinmux = <PINMUX_GPIO135__FUNC_SCL4>,
++				 <PINMUX_GPIO136__FUNC_SDA4>;
++			bias-pull-up;
++		};
++	};
++
+ 	i2c6_pins: i2c6-pins {
+ 		pins-bus {
+ 			pinmux = <PINMUX_GPIO139__FUNC_SCL6>,
+@@ -571,6 +643,20 @@ pins-bus {
+ 		};
+ 	};
+ 
++	i2c8_pins: i2c8-pins {
++		pins-bus {
++			pinmux = <PINMUX_GPIO143__FUNC_SCL8>,
++				 <PINMUX_GPIO144__FUNC_SDA8>;
++			bias-pull-up;
++		};
++	};
++
++	rear_cam_pins: rear-cam-pins {
++		pins-clock {
++			pinmux = <PINMUX_GPIO89__FUNC_CMMCLK1>;
++		};
++	};
++
+ 	i2c9_pins: i2c9-pins {
+ 		pins-bus {
+ 			pinmux = <PINMUX_GPIO145__FUNC_SCL9>,
+@@ -639,6 +725,24 @@ pins-bus {
+ };
+ 
+ /* The touch controller of the HX83102J touch and display driver chip */
++&seninf {
++	status = "okay";
++};
++
++&seninf_port1 {
++	rear_cam_in: endpoint {
++		data-lanes = <1 2 3 4>;
++		remote-endpoint = <&rear_cam_out>;
++	};
++};
++
++&seninf_port2 {
++	front_cam_in: endpoint {
++		data-lanes = <1 2>;
++		remote-endpoint = <&front_cam_out>;
++	};
++};
++
+ &spi3 {
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&spi3_pins>;
+@@ -762,8 +866,8 @@ key-volume-down {
+ 		};
+ 
+ 		/*
+-		 * Only outputs with a consumer are described: outputs described
+-		 * without one would be switched off once the driver can do so.
++		 * Outputs that are described but have no consumer are switched
++		 * off after boot.
+ 		 */
+ 		regulators {
+ 			compatible = "mediatek,mt6377-regulator";
+@@ -835,6 +939,32 @@ mt6377_vaud28: vaud28 {
+ 				regulator-min-microvolt = <2800000>;
+ 				regulator-max-microvolt = <2800000>;
+ 			};
++
++			/* I/O and analog supplies of both camera sensors. */
++			mt6377_vaud18: vaud18 {
++				regulator-name = "vaud18";
++				regulator-min-microvolt = <1800000>;
++				regulator-max-microvolt = <1800000>;
++				regulator-enable-ramp-delay = <200>;
++			};
++
++			mt6377_vfp: vfp {
++				regulator-name = "vfp";
++				regulator-min-microvolt = <2800000>;
++				regulator-max-microvolt = <2800000>;
++				regulator-enable-ramp-delay = <200>;
++			};
++
++			/*
++			 * Core supply of both camera sensors: 1.2 V despite its
++			 * name. It is on at 2.8 V when the kernel starts.
++			 */
++			mt6377_vio28: vio28 {
++				regulator-name = "vio28";
++				regulator-min-microvolt = <1200000>;
++				regulator-max-microvolt = <1200000>;
++				regulator-enable-ramp-delay = <200>;
++			};
+ 		};
+ 
+ 		/*
+diff --git a/arch/arm64/boot/dts/mediatek/mt6835.dtsi b/arch/arm64/boot/dts/mediatek/mt6835.dtsi
+index caebfe3..e20728a 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6835.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6835.dtsi
+@@ -1205,14 +1205,94 @@ consys: consys@18002000 {
+ 			emi-max-addr = <0x80000000>;
+ 		};
+ 
++		camsys_main: clock-controller@1a000000 {
++			compatible = "mediatek,mt6835-camsys-main";
++			reg = <0 0x1a000000 0 0x1000>;
++			#clock-cells = <1>;
++		};
++
++		larb13: smi@1a001000 {
++			compatible = "mediatek,mt6835-smi-larb";
++			reg = <0 0x1a001000 0 0x1000>;
++			clocks = <&camsys_main CLK_CAM_LARB13>, <&camsys_main CLK_CAM_LARB13>;
++			clock-names = "apb", "smi";
++			mediatek,larb-id = <13>;
++			mediatek,smi = <&cam_sub0_bus>;
++			power-domains = <&spm MT6835_POWER_DOMAIN_CAM_MAIN>;
++		};
++
++		seninf: seninf@1a004000 {
++			compatible = "mediatek,mt6835-seninf";
++			reg = <0 0x1a004000 0 0x7000>, <0 0x11c80000 0 0xc000>;
++			reg-names = "seninf", "rx";
++			clocks = <&camsys_main CLK_CAM_SENINF>,
++				 <&topckgen CLK_TOP_SENINF_SEL>,
++				 <&topckgen CLK_TOP_SENINF1_SEL>,
++				 <&topckgen CLK_TOP_SENINF2_SEL>,
++				 <&topckgen CLK_TOP_CAMTM_SEL>;
++			clock-names = "seninf", "csi0", "csi1", "csi2", "camtm";
++			power-domains = <&spm MT6835_POWER_DOMAIN_CAM_MAIN>;
++			status = "disabled";
++
++			ports {
++				#address-cells = <1>;
++				#size-cells = <0>;
++
++				seninf_port1: port@1 {
++					reg = <1>;
++				};
++
++				seninf_port2: port@2 {
++					reg = <2>;
++				};
++
++				port@3 {
++					reg = <3>;
++
++					seninf_out: endpoint {
++						remote-endpoint = <&camsv_in>;
++					};
++				};
++			};
++		};
++
+ 		cam_sub1_bus: syscon@1a00c000 {
+ 			compatible = "mediatek,mt6835-cam-sub1-bus", "syscon";
+ 			reg = <0 0x1a00c000 0 0x1000>;
+ 		};
+ 
+-		cam_sub0_bus: syscon@1a00d000 {
+-			compatible = "mediatek,mt6835-cam-sub0-bus", "syscon";
++		cam_sub0_bus: smi@1a00d000 {
++			compatible = "mediatek,mt6835-smi-sub-common", "syscon";
+ 			reg = <0 0x1a00d000 0 0x1000>;
++			clocks = <&camsys_main CLK_CAM_CAM>, <&camsys_main CLK_CAM_CAM>,
++				 <&camsys_main CLK_CAM_CAM>;
++			clock-names = "apb", "smi", "gals0";
++			mediatek,smi = <&smi_common>;
++			power-domains = <&spm MT6835_POWER_DOMAIN_CAM_MAIN>;
++		};
++
++		camsv: camera@1a094000 {
++			compatible = "mediatek,mt6835-camsv";
++			reg = <0 0x1a094000 0 0x1000>;
++			interrupts = <GIC_SPI 145 IRQ_TYPE_LEVEL_HIGH 0>;
++			iommus = <&iommu_mm M4U_L13_P6_CAMSV_TOP_1_IMGO>,
++				 <&iommu_mm M4U_L13_P7_CAMSV_TOP_2_IMGO>,
++				 <&iommu_mm M4U_L13_P8_CAMSV_TOP_3_IMGO>;
++			clocks = <&camsys_main CLK_CAM_CAM>,
++				 <&camsys_main CLK_CAM_CAMTG>,
++				 <&camsys_main CLK_CAM_CAMSV1>,
++				 <&camsys_main CLK_CAM_CAMSV2>,
++				 <&camsys_main CLK_CAM_CAMSV3>,
++				 <&camsys_main CLK_CAM_CAM2MM_GALS>;
++			clock-names = "cam", "tg", "sv1", "sv2", "sv3", "gals";
++			power-domains = <&spm MT6835_POWER_DOMAIN_CAM_MAIN>;
++			status = "disabled";
++
++			port {
++				camsv_in: endpoint {
++					remote-endpoint = <&seninf_out>;
++				};
++			};
+ 		};
+ 
+ 		scpsys: syscon@1c001000 {
+@@ -1324,8 +1404,11 @@ power-domain@MT6835_POWER_DOMAIN_VEN0 {
+ 
+ 					power-domain@MT6835_POWER_DOMAIN_CAM_MAIN {
+ 						reg = <MT6835_POWER_DOMAIN_CAM_MAIN>;
+-						clocks = <&topckgen CLK_TOP_CAM_SEL>;
+-						clock-names = "cam";
++						clocks = <&topckgen CLK_TOP_CAM_SEL>,
++							 <&camsys_main CLK_CAM_LARB13>,
++							 <&camsys_main CLK_CAM_LARB14>,
++							 <&camsys_main CLK_CAM_CAM2MM_GALS>;
++						clock-names = "cam", "cam-0", "cam-1", "cam-2";
+ 						#address-cells = <1>;
+ 						#size-cells = <0>;
+ 						#power-domain-cells = <1>;
+@@ -1458,7 +1541,7 @@ iommu_mm: iommu@1e802000 {
+ 			compatible = "mediatek,mt6835-iommu-mm";
+ 			reg = <0 0x1e802000 0 0x1000>;
+ 			interrupts = <GIC_SPI 278 IRQ_TYPE_LEVEL_HIGH 0>;
+-			mediatek,larbs = <&larb0>, <&larb1>, <&larb4>;
++			mediatek,larbs = <&larb0>, <&larb1>, <&larb4>, <&larb13>;
+ 			power-domains = <&spm MT6835_POWER_DOMAIN_MM_INFRA>;
+ 			#iommu-cells = <1>;
+ 		};
+diff --git a/drivers/clk/mediatek/Kconfig b/drivers/clk/mediatek/Kconfig
+index 0d865f6..a737da7 100644
+--- a/drivers/clk/mediatek/Kconfig
++++ b/drivers/clk/mediatek/Kconfig
+@@ -352,6 +352,14 @@ config COMMON_CLK_MT6835
+ 	  infracfg_ao and pericfg_ao clock gates, the I2C bus clock gates
+ 	  (imp_iic_wrap) and the UFS host resets (ufscfg).
+ 
++config COMMON_CLK_MT6835_CAMSYS
++	bool "Clock driver for MediaTek MT6835 camsys"
++	depends on COMMON_CLK_MT6835
++	default COMMON_CLK_MT6835
++	help
++	  This driver supports the MediaTek MT6835 camera clock gates.
++	  The camera's power domain and SMI larb need them.
++
+ config COMMON_CLK_MT6835_MFGCFG
+ 	tristate "Clock driver for MediaTek MT6835 mfgcfg"
+ 	depends on COMMON_CLK_MT6835
+diff --git a/drivers/clk/mediatek/Makefile b/drivers/clk/mediatek/Makefile
+index 2fe23a9..f9ca72e 100644
+--- a/drivers/clk/mediatek/Makefile
++++ b/drivers/clk/mediatek/Makefile
+@@ -33,6 +33,7 @@ obj-$(CONFIG_COMMON_CLK_MT6835) += clk-mt6835-apmixedsys.o clk-mt6835-topckgen.o
+ 				   clk-mt6835-vlpckgen.o clk-mt6835-infra_ao.o \
+ 				   clk-mt6835-peri_ao.o clk-mt6835-imp_iic_wrap.o \
+ 				   clk-mt6835-ufscfg.o
++obj-$(CONFIG_COMMON_CLK_MT6835_CAMSYS) += clk-mt6835-cam.o
+ obj-$(CONFIG_COMMON_CLK_MT6835_MFGCFG) += clk-mt6835-mfgcfg.o
+ obj-$(CONFIG_COMMON_CLK_MT6835_MDPSYS) += clk-mt6835-mdpsys.o
+ obj-$(CONFIG_COMMON_CLK_MT6835_MMINFRA) += clk-mt6835-mminfra.o
+diff --git a/drivers/clk/mediatek/clk-mt6835-cam.c b/drivers/clk/mediatek/clk-mt6835-cam.c
+new file mode 100644
+index 0000000..afaee91
+--- /dev/null
++++ b/drivers/clk/mediatek/clk-mt6835-cam.c
+@@ -0,0 +1,67 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * MediaTek MT6835 camera (camsys_main) clock gates.
++ *
++ * Gate layout read from the tables in the vendor's clk-mt6835-cam.ko.
++ *
++ * The block sits in the CAM_MAIN power domain, whose bus protection needs the larb
++ * gates, so the provider carries no power domain itself. The clock core must
++ * not look at the gates while the domain is off, hence CLK_IGNORE_UNUSED.
++ *
++ * Copyright (C) 2026 Matt Cabrices
++ */
++#include <dt-bindings/clock/mediatek,mt6835-clock.h>
++
++#include <linux/clk-provider.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++
++#include "clk-gate.h"
++#include "clk-mtk.h"
++
++static const struct mtk_gate_regs cam_cg_regs = {
++	.set_ofs = 0x4,
++	.clr_ofs = 0x8,
++	.sta_ofs = 0x0,
++};
++
++#define GATE_CAM(_id, _name, _parent, _shift)				\
++	GATE_MTK_FLAGS(_id, _name, _parent, &cam_cg_regs, _shift,	\
++		       &mtk_clk_gate_ops_setclr, CLK_IGNORE_UNUSED)
++
++static const struct mtk_gate cam_clks[] = {
++	GATE_CAM(CLK_CAM_LARB13, "cam_larb13", "cam_ck", 0),
++	GATE_CAM(CLK_CAM_LARB14, "cam_larb14", "cam_ck", 2),
++	GATE_CAM(CLK_CAM_CAM, "cam_cam", "cam_ck", 6),
++	GATE_CAM(CLK_CAM_CAMTG, "cam_camtg", "cam_ck", 7),
++	GATE_CAM(CLK_CAM_SENINF, "cam_seninf", "cam_ck", 8),
++	GATE_CAM(CLK_CAM_CAMSV1, "cam_camsv1", "cam_ck", 10),
++	GATE_CAM(CLK_CAM_CAMSV2, "cam_camsv2", "cam_ck", 11),
++	GATE_CAM(CLK_CAM_CAMSV3, "cam_camsv3", "cam_ck", 12),
++	GATE_CAM(CLK_CAM_FAKE_ENG, "cam_fake_eng", "cam_ck", 17),
++	GATE_CAM(CLK_CAM_CAM2MM_GALS, "cam_cam2mm_gals", "cam_ck", 19),
++};
++
++static const struct mtk_clk_desc cam_desc = {
++	.clks = cam_clks,
++	.num_clks = ARRAY_SIZE(cam_clks),
++};
++
++static const struct of_device_id of_match_clk_mt6835_camsys_main[] = {
++	{ .compatible = "mediatek,mt6835-camsys-main", .data = &cam_desc },
++	{ /* sentinel */ }
++};
++MODULE_DEVICE_TABLE(of, of_match_clk_mt6835_camsys_main);
++
++static struct platform_driver clk_mt6835_camsys_main_drv = {
++	.probe = mtk_clk_simple_probe,
++	.remove = mtk_clk_simple_remove,
++	.driver = {
++		.name = "clk-mt6835-camsys-main",
++		.of_match_table = of_match_clk_mt6835_camsys_main,
++	},
++};
++module_platform_driver(clk_mt6835_camsys_main_drv);
++
++MODULE_DESCRIPTION("MediaTek MT6835 camera clock driver");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
+index c889ccc..74f20b8 100644
+--- a/drivers/iommu/mtk_iommu.c
++++ b/drivers/iommu/mtk_iommu.c
+@@ -1804,9 +1813,10 @@ static const struct mtk_iommu_iova_region mt6835_multi_dom[] = {
+ };
+ 
+ static const u32 mt6835_larb_region_msk[ARRAY_SIZE(mt6835_multi_dom)][MTK_LARB_NR_MAX] = {
+-	[0] = {~0, ~0, ~0},				/* larb0/1/2 */
++	/* larb0/1/2, and the CAMSV ports of larb13, which have 32-bit addresses */
++	[0] = {~0, ~0, ~0, [13] = GENMASK_U32(8, 6)},
+ 	[1] = {[4] = ~0, [7] = ~0},			/* larb4/7 */
+-	[2] = {[9] = ~0, [13] = ~0, [16] = ~0,		/* larb9/13/16/17/20 */
++	[2] = {[9] = ~0, [13] = ~GENMASK_U32(8, 6), [16] = ~0,		/* larb9/13/16/17/20 */
+ 	       [17] = ~0, [20] = ~0},
+ 	#if IS_ENABLED(CONFIG_ARCH_DMA_ADDR_T_64BIT)
+ 	[4] = {[MT6835_VCP_LARBID] = BIT(0)},		/* co-processor */
+diff --git a/drivers/media/i2c/Kconfig b/drivers/media/i2c/Kconfig
+index 11c3025..b0eeb82 100644
+--- a/drivers/media/i2c/Kconfig
++++ b/drivers/media/i2c/Kconfig
+@@ -891,6 +891,16 @@ config VIDEO_T4KA3
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called t4ka3.
+ 
++config VIDEO_SC820ACS
++	tristate "SmartSens SC820ACS and SC520CS sensor support"
++	select V4L2_CCI_I2C
++	help
++	  This is a Video4Linux2 sensor driver for the SmartSens SC820ACS
++	  (8 megapixels) and SC520CS (5 megapixels) cameras.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called sc820acs.
++
+ config VIDEO_VD55G1
+ 	tristate "ST VD55G1 sensor support"
+ 	select V4L2_CCI_I2C
+diff --git a/drivers/media/i2c/Makefile b/drivers/media/i2c/Makefile
+index 59e31af..feabbb5 100644
+--- a/drivers/media/i2c/Makefile
++++ b/drivers/media/i2c/Makefile
+@@ -145,6 +145,7 @@ obj-$(CONFIG_VIDEO_SAA711X) += saa7115.o
+ obj-$(CONFIG_VIDEO_SAA7127) += saa7127.o
+ obj-$(CONFIG_VIDEO_SAA717X) += saa717x.o
+ obj-$(CONFIG_VIDEO_SAA7185) += saa7185.o
++obj-$(CONFIG_VIDEO_SC820ACS) += sc820acs.o
+ obj-$(CONFIG_VIDEO_SONY_BTF_MPX) += sony-btf-mpx.o
+ obj-$(CONFIG_VIDEO_ST_MIPID02) += st-mipid02.o
+ obj-$(CONFIG_VIDEO_T4KA3) += t4ka3.o
+diff --git a/drivers/media/i2c/sc820acs.c b/drivers/media/i2c/sc820acs.c
+new file mode 100755
+index 0000000..c3ac9e7
+--- /dev/null
++++ b/drivers/media/i2c/sc820acs.c
+@@ -0,0 +1,939 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Driver for the SmartSens SC820ACS (8 Mpixel) and SC520CS (5 Mpixel) image
++ * sensors
++ *
++ * The register settings and the meaning of the exposure and gain registers
++ * were taken from the behaviour of MediaTek's GPL sensor drivers for the
++ * Motorola Moto Pad 2026.
++ */
++
++#include <linux/array_size.h>
++#include <linux/bitfield.h>
++#include <linux/bits.h>
++#include <linux/clk.h>
++#include <linux/container_of.h>
++#include <linux/delay.h>
++#include <linux/device.h>
++#include <linux/err.h>
++#include <linux/gpio/consumer.h>
++#include <linux/i2c.h>
++#include <linux/log2.h>
++#include <linux/math64.h>
++#include <linux/module.h>
++#include <linux/pm_runtime.h>
++#include <linux/property.h>
++#include <linux/regulator/consumer.h>
++#include <linux/types.h>
++#include <linux/units.h>
++
++#include <media/media-entity.h>
++#include <media/v4l2-cci.h>
++#include <media/v4l2-ctrls.h>
++#include <media/v4l2-fwnode.h>
++#include <media/v4l2-subdev.h>
++
++#define SC820ACS_REG_STREAM		CCI_REG8(0x0100)
++#define SC820ACS_REG_RESET		CCI_REG8(0x0103)
++#define SC820ACS_REG_CHIP_ID		CCI_REG16(0x3107)
++#define SC820ACS_REG_VTS		CCI_REG16(0x320e)
++/* In half lines, in bits 19 to 4 */
++#define SC820ACS_REG_EXPOSURE		CCI_REG24(0x3e00)
++#define SC820ACS_REG_FINE_GAIN		CCI_REG8(0x3e07)
++#define SC820ACS_REG_TRIM		CCI_REG8(0x550f)
++
++#define SC820ACS_XCLK_FREQ		(24 * HZ_PER_MHZ)
++#define SC820ACS_MBUS_CODE		MEDIA_BUS_FMT_SBGGR10_1X10
++#define SC820ACS_RGB_DEPTH		10
++#define SC820ACS_VTS_MAX		0x3fff
++#define SC820ACS_EXPOSURE_MIN		2
++#define SC820ACS_EXPOSURE_MARGIN	5
++/* Gain control: 128 is 1x */
++#define SC820ACS_GAIN_MIN		128
++
++struct sc820acs_chip {
++	const char *name;
++	u16 chip_id;
++	unsigned int num_lanes;
++	s64 link_freq;
++	/* Pixels per second and pixels per line, blanking included */
++	u32 pixel_rate;
++	u32 hts;
++	u32 vts;
++	/* What the sensor puts out, and where that lies in its array */
++	struct v4l2_rect crop;
++	u32 native_width;
++	u32 native_height;
++	/* The coarse gain has a register of its own in each chip */
++	u32 coarse_gain_reg;
++	u32 gain_max;
++	/* Reads 0 in chips that need another value in SC820ACS_REG_TRIM */
++	u32 factory_reg;
++	u8 trim_unset;
++	const struct cci_reg_sequence *regs;
++	unsigned int num_regs;
++};
++
++static const char * const sc820acs_supply_names[] = {
++	"dovdd",	/* Digital I/O, 1.8 V */
++	"dvdd",		/* Digital core, 1.2 V */
++	"avdd",		/* Analog, 2.8 V */
++};
++
++struct sc820acs {
++	struct device *dev;
++	const struct sc820acs_chip *chip;
++	struct v4l2_subdev sd;
++	struct media_pad pad;
++	struct regmap *regmap;
++	struct clk *xclk;
++	struct gpio_desc *reset_gpio;
++	struct regulator_bulk_data supplies[ARRAY_SIZE(sc820acs_supply_names)];
++	struct v4l2_ctrl_handler ctrls;
++	struct v4l2_ctrl *exposure;
++};
++
++static const struct cci_reg_sequence sc820acs_regs[] = {
++	{ CCI_REG8(0x36e9), 0x80 },
++	{ CCI_REG8(0x37f9), 0x80 },
++	{ CCI_REG8(0x36ea), 0x13 },
++	{ CCI_REG8(0x36eb), 0x0c },
++	{ CCI_REG8(0x36ec), 0x5a },
++	{ CCI_REG8(0x36ed), 0x08 },
++	{ CCI_REG8(0x36e9), 0x03 },
++	{ CCI_REG8(0x37f9), 0x24 },
++	{ CCI_REG8(0x3270), 0x00 },
++	{ CCI_REG8(0x3271), 0x00 },
++	{ CCI_REG8(0x3272), 0x00 },
++	{ CCI_REG8(0x3273), 0x03 },
++	{ CCI_REG8(0x3301), 0x08 },
++	{ CCI_REG8(0x3303), 0x10 },
++	{ CCI_REG8(0x3306), 0x84 },
++	{ CCI_REG8(0x3309), 0x88 },
++	{ CCI_REG8(0x330a), 0x01 },
++	{ CCI_REG8(0x330b), 0x0c },
++	{ CCI_REG8(0x330c), 0x10 },
++	{ CCI_REG8(0x330d), 0x18 },
++	{ CCI_REG8(0x330e), 0x30 },
++	{ CCI_REG8(0x3314), 0x15 },
++	{ CCI_REG8(0x331f), 0x79 },
++	{ CCI_REG8(0x3326), 0x0e },
++	{ CCI_REG8(0x3327), 0x0a },
++	{ CCI_REG8(0x3329), 0x0b },
++	{ CCI_REG8(0x3333), 0x10 },
++	{ CCI_REG8(0x3334), 0x40 },
++	{ CCI_REG8(0x335d), 0x60 },
++	{ CCI_REG8(0x3364), 0x56 },
++	{ CCI_REG8(0x336c), 0xce },
++	{ CCI_REG8(0x3390), 0x08 },
++	{ CCI_REG8(0x3391), 0x09 },
++	{ CCI_REG8(0x3392), 0x0f },
++	{ CCI_REG8(0x3393), 0x10 },
++	{ CCI_REG8(0x3394), 0x20 },
++	{ CCI_REG8(0x3395), 0x28 },
++	{ CCI_REG8(0x33ad), 0x3c },
++	{ CCI_REG8(0x33af), 0x70 },
++	{ CCI_REG8(0x33b2), 0x70 },
++	{ CCI_REG8(0x33b3), 0x40 },
++	{ CCI_REG8(0x349f), 0x1e },
++	{ CCI_REG8(0x34a6), 0x09 },
++	{ CCI_REG8(0x34a7), 0x0f },
++	{ CCI_REG8(0x34a8), 0x30 },
++	{ CCI_REG8(0x34a9), 0x20 },
++	{ CCI_REG8(0x34f8), 0x1f },
++	{ CCI_REG8(0x34f9), 0x08 },
++	{ CCI_REG8(0x3637), 0x43 },
++	{ CCI_REG8(0x363c), 0x8d },
++	{ CCI_REG8(0x3670), 0x4a },
++	{ CCI_REG8(0x3674), 0xf6 },
++	{ CCI_REG8(0x3675), 0xdc },
++	{ CCI_REG8(0x3676), 0xcc },
++	{ CCI_REG8(0x367c), 0x09 },
++	{ CCI_REG8(0x367d), 0x0f },
++	{ CCI_REG8(0x3690), 0x34 },
++	{ CCI_REG8(0x3691), 0x44 },
++	{ CCI_REG8(0x3692), 0x55 },
++	{ CCI_REG8(0x3698), 0x86 },
++	{ CCI_REG8(0x3699), 0x8d },
++	{ CCI_REG8(0x369a), 0x99 },
++	{ CCI_REG8(0x369b), 0xb7 },
++	{ CCI_REG8(0x369c), 0x0f },
++	{ CCI_REG8(0x369d), 0x1f },
++	{ CCI_REG8(0x36a2), 0x09 },
++	{ CCI_REG8(0x36a3), 0x0b },
++	{ CCI_REG8(0x36a4), 0x0f },
++	{ CCI_REG8(0x36b0), 0x48 },
++	{ CCI_REG8(0x36b1), 0x38 },
++	{ CCI_REG8(0x36b2), 0x41 },
++	{ CCI_REG8(0x370f), 0x01 },
++	{ CCI_REG8(0x3724), 0xc1 },
++	{ CCI_REG8(0x3771), 0x07 },
++	{ CCI_REG8(0x3772), 0x03 },
++	{ CCI_REG8(0x3773), 0x63 },
++	{ CCI_REG8(0x377a), 0x08 },
++	{ CCI_REG8(0x377b), 0x0f },
++	{ CCI_REG8(0x3901), 0x04 },
++	{ CCI_REG8(0x3903), 0xa0 },
++	{ CCI_REG8(0x3905), 0x8d },
++	{ CCI_REG8(0x391d), 0x01 },
++	{ CCI_REG8(0x3926), 0x23 },
++	{ CCI_REG8(0x393f), 0x80 },
++	{ CCI_REG8(0x3940), 0x00 },
++	{ CCI_REG8(0x3941), 0x00 },
++	{ CCI_REG8(0x3942), 0x00 },
++	{ CCI_REG8(0x3943), 0x63 },
++	{ CCI_REG8(0x3944), 0x5f },
++	{ CCI_REG8(0x3c04), 0x01 },
++	{ CCI_REG8(0x4401), 0x13 },
++	{ CCI_REG8(0x4402), 0x03 },
++	{ CCI_REG8(0x4403), 0x0e },
++	{ CCI_REG8(0x4404), 0x28 },
++	{ CCI_REG8(0x4405), 0x34 },
++	{ CCI_REG8(0x4407), 0x0e },
++	{ CCI_REG8(0x440c), 0x42 },
++	{ CCI_REG8(0x440d), 0x42 },
++	{ CCI_REG8(0x440e), 0x32 },
++	{ CCI_REG8(0x440f), 0x53 },
++	{ CCI_REG8(0x4412), 0x01 },
++	{ CCI_REG8(0x4424), 0x01 },
++	{ CCI_REG8(0x442d), 0x00 },
++	{ CCI_REG8(0x442e), 0x00 },
++	{ CCI_REG8(0x4509), 0x28 },
++	{ CCI_REG8(0x450d), 0x18 },
++	{ CCI_REG8(0x451d), 0xc8 },
++	{ CCI_REG8(0x4526), 0x09 },
++	{ CCI_REG8(0x4819), 0x0b },
++	{ CCI_REG8(0x481b), 0x06 },
++	{ CCI_REG8(0x481d), 0x17 },
++	{ CCI_REG8(0x481f), 0x05 },
++	{ CCI_REG8(0x4821), 0x0c },
++	{ CCI_REG8(0x4823), 0x06 },
++	{ CCI_REG8(0x4825), 0x05 },
++	{ CCI_REG8(0x4827), 0x05 },
++	{ CCI_REG8(0x4829), 0x09 },
++	{ CCI_REG8(0x550e), 0x00 },
++	{ CCI_REG8(0x550f), 0xbc },
++	{ CCI_REG8(0x5780), 0x66 },
++	{ CCI_REG8(0x578d), 0x40 },
++	{ CCI_REG8(0x57aa), 0xeb },
++	{ CCI_REG8(0x3650), 0x21 },
++	{ CCI_REG8(0x301f), 0x3f },
++	{ CCI_REG8(0x3200), 0x00 },
++	{ CCI_REG8(0x3201), 0x00 },
++	{ CCI_REG8(0x3202), 0x00 },
++	{ CCI_REG8(0x3203), 0x00 },
++	{ CCI_REG8(0x3204), 0x0c },
++	{ CCI_REG8(0x3205), 0xc7 },
++	{ CCI_REG8(0x3206), 0x09 },
++	{ CCI_REG8(0x3207), 0x9f },
++	{ CCI_REG8(0x3208), 0x0c },
++	{ CCI_REG8(0x3209), 0xc0 },
++	{ CCI_REG8(0x320a), 0x09 },
++	{ CCI_REG8(0x320b), 0x90 },
++	{ CCI_REG8(0x3210), 0x00 },
++	{ CCI_REG8(0x3211), 0x04 },
++	{ CCI_REG8(0x3212), 0x00 },
++	{ CCI_REG8(0x3213), 0x08 },
++	{ CCI_REG8(0x3215), 0x11 },
++	{ CCI_REG8(0x3220), 0x00 },
++	{ CCI_REG8(0x5000), 0x0e },
++	{ CCI_REG8(0x5900), 0x01 },
++	{ CCI_REG8(0x5901), 0x00 },
++};
++
++static const struct cci_reg_sequence sc520cs_regs[] = {
++	{ CCI_REG8(0x36e9), 0x80 },
++	{ CCI_REG8(0x37f9), 0x80 },
++	{ CCI_REG8(0x36e9), 0x23 },
++	{ CCI_REG8(0x37f9), 0x23 },
++	{ CCI_REG8(0x301f), 0x0e },
++	{ CCI_REG8(0x3205), 0x27 },
++	{ CCI_REG8(0x3209), 0x20 },
++	{ CCI_REG8(0x3211), 0x04 },
++	{ CCI_REG8(0x3301), 0x08 },
++	{ CCI_REG8(0x3306), 0x60 },
++	{ CCI_REG8(0x3308), 0x10 },
++	{ CCI_REG8(0x3309), 0x80 },
++	{ CCI_REG8(0x330b), 0xd0 },
++	{ CCI_REG8(0x3314), 0x15 },
++	{ CCI_REG8(0x331f), 0x71 },
++	{ CCI_REG8(0x3333), 0x10 },
++	{ CCI_REG8(0x3334), 0x40 },
++	{ CCI_REG8(0x3364), 0x56 },
++	{ CCI_REG8(0x336c), 0xcf },
++	{ CCI_REG8(0x3390), 0x09 },
++	{ CCI_REG8(0x3391), 0x0f },
++	{ CCI_REG8(0x3392), 0x1f },
++	{ CCI_REG8(0x3393), 0x0e },
++	{ CCI_REG8(0x3394), 0x15 },
++	{ CCI_REG8(0x3395), 0x19 },
++	{ CCI_REG8(0x33ad), 0x1c },
++	{ CCI_REG8(0x33af), 0x3f },
++	{ CCI_REG8(0x33b3), 0x30 },
++	{ CCI_REG8(0x33b5), 0x90 },
++	{ CCI_REG8(0x349f), 0x1e },
++	{ CCI_REG8(0x34a6), 0x09 },
++	{ CCI_REG8(0x34a7), 0x0b },
++	{ CCI_REG8(0x34a8), 0x20 },
++	{ CCI_REG8(0x34a9), 0x20 },
++	{ CCI_REG8(0x34f8), 0x0f },
++	{ CCI_REG8(0x34f9), 0x10 },
++	{ CCI_REG8(0x3630), 0x88 },
++	{ CCI_REG8(0x3633), 0x34 },
++	{ CCI_REG8(0x3635), 0xc0 },
++	{ CCI_REG8(0x3637), 0x52 },
++	{ CCI_REG8(0x3638), 0xc1 },
++	{ CCI_REG8(0x363a), 0x89 },
++	{ CCI_REG8(0x3670), 0x4a },
++	{ CCI_REG8(0x3674), 0x48 },
++	{ CCI_REG8(0x3675), 0x28 },
++	{ CCI_REG8(0x3676), 0x18 },
++	{ CCI_REG8(0x367c), 0x0f },
++	{ CCI_REG8(0x367d), 0x1f },
++	{ CCI_REG8(0x3690), 0x43 },
++	{ CCI_REG8(0x3691), 0x43 },
++	{ CCI_REG8(0x3692), 0x43 },
++	{ CCI_REG8(0x3698), 0x89 },
++	{ CCI_REG8(0x3699), 0x92 },
++	{ CCI_REG8(0x369a), 0xa5 },
++	{ CCI_REG8(0x369b), 0xca },
++	{ CCI_REG8(0x369c), 0x0b },
++	{ CCI_REG8(0x369d), 0x0f },
++	{ CCI_REG8(0x36a2), 0x09 },
++	{ CCI_REG8(0x36a3), 0x0b },
++	{ CCI_REG8(0x36a4), 0x0f },
++	{ CCI_REG8(0x36b1), 0x38 },
++	{ CCI_REG8(0x36b2), 0xc1 },
++	{ CCI_REG8(0x370f), 0x01 },
++	{ CCI_REG8(0x3724), 0xb1 },
++	{ CCI_REG8(0x3771), 0x02 },
++	{ CCI_REG8(0x3772), 0x03 },
++	{ CCI_REG8(0x3773), 0x03 },
++	{ CCI_REG8(0x377a), 0x0b },
++	{ CCI_REG8(0x377b), 0x0f },
++	{ CCI_REG8(0x3901), 0x04 },
++	{ CCI_REG8(0x3905), 0x8d },
++	{ CCI_REG8(0x391d), 0x01 },
++	{ CCI_REG8(0x3926), 0x23 },
++	{ CCI_REG8(0x4401), 0x13 },
++	{ CCI_REG8(0x4402), 0x03 },
++	{ CCI_REG8(0x4403), 0x0b },
++	{ CCI_REG8(0x4404), 0x21 },
++	{ CCI_REG8(0x4405), 0x29 },
++	{ CCI_REG8(0x4407), 0x0c },
++	{ CCI_REG8(0x440c), 0x34 },
++	{ CCI_REG8(0x440d), 0x34 },
++	{ CCI_REG8(0x440e), 0x29 },
++	{ CCI_REG8(0x440f), 0x3f },
++	{ CCI_REG8(0x4412), 0x01 },
++	{ CCI_REG8(0x4424), 0x01 },
++	{ CCI_REG8(0x442d), 0x00 },
++	{ CCI_REG8(0x442e), 0x00 },
++	{ CCI_REG8(0x4509), 0x28 },
++	{ CCI_REG8(0x450d), 0x19 },
++	{ CCI_REG8(0x451d), 0x28 },
++	{ CCI_REG8(0x4526), 0x05 },
++	{ CCI_REG8(0x5000), 0x0e },
++	{ CCI_REG8(0x5007), 0x00 },
++	{ CCI_REG8(0x550e), 0x00 },
++	{ CCI_REG8(0x550f), 0x8a },
++	{ CCI_REG8(0x5780), 0x66 },
++	{ CCI_REG8(0x5787), 0x08 },
++	{ CCI_REG8(0x5788), 0x04 },
++	{ CCI_REG8(0x5789), 0x01 },
++	{ CCI_REG8(0x578d), 0x40 },
++	{ CCI_REG8(0x5790), 0x08 },
++	{ CCI_REG8(0x5791), 0x04 },
++	{ CCI_REG8(0x5792), 0x01 },
++	{ CCI_REG8(0x5799), 0x46 },
++	{ CCI_REG8(0x57aa), 0xeb },
++	{ CCI_REG8(0x59f0), 0x00 },
++	{ CCI_REG8(0x5ae0), 0xfe },
++	{ CCI_REG8(0x5ae1), 0x40 },
++	{ CCI_REG8(0x5ae2), 0x38 },
++	{ CCI_REG8(0x5ae3), 0x30 },
++	{ CCI_REG8(0x5ae4), 0x0c },
++	{ CCI_REG8(0x5ae5), 0x38 },
++	{ CCI_REG8(0x5ae6), 0x30 },
++	{ CCI_REG8(0x5ae7), 0x28 },
++	{ CCI_REG8(0x5ae8), 0x3f },
++	{ CCI_REG8(0x5ae9), 0x34 },
++	{ CCI_REG8(0x5aea), 0x2c },
++	{ CCI_REG8(0x5aeb), 0x3f },
++	{ CCI_REG8(0x5aec), 0x34 },
++	{ CCI_REG8(0x5aed), 0x2c },
++	{ CCI_REG8(0x3652), 0x33 },
++	{ CCI_REG8(0x3654), 0x01 },
++};
++
++/* 3264x2448, 30 frames per second */
++static const struct sc820acs_chip sc820acs_chip = {
++	.name = "sc820acs",
++	.chip_id = 0xd154,
++	.num_lanes = 4,
++	.link_freq = 342 * HZ_PER_MHZ,
++	.pixel_rate = 264 * HZ_PER_MHZ,
++	.hts = 3520,
++	.vts = 2500,
++	.crop = { .left = 4, .top = 8, .width = 3264, .height = 2448 },
++	.native_width = 3272,
++	.native_height = 2464,
++	.coarse_gain_reg = CCI_REG8(0x3e08),
++	.gain_max = 32 * SC820ACS_GAIN_MIN,
++	.factory_reg = CCI_REG8(0x800d),
++	.trim_unset = 0x34,
++	.regs = sc820acs_regs,
++	.num_regs = ARRAY_SIZE(sc820acs_regs),
++};
++
++/* 2592x1944, 30 frames per second */
++static const struct sc820acs_chip sc520cs_chip = {
++	.name = "sc520cs",
++	.chip_id = 0xee4b,
++	.num_lanes = 2,
++	.link_freq = 450 * HZ_PER_MHZ,
++	.pixel_rate = 180 * HZ_PER_MHZ,
++	.hts = 3000,
++	.vts = 2000,
++	.crop = { .left = 4, .top = 8, .width = 2592, .height = 1944 },
++	.native_width = 2600,
++	.native_height = 1960,
++	.coarse_gain_reg = CCI_REG8(0x3e09),
++	.gain_max = 16 * SC820ACS_GAIN_MIN,
++	.factory_reg = CCI_REG8(0x800b),
++	.trim_unset = 0x42,
++	.regs = sc520cs_regs,
++	.num_regs = ARRAY_SIZE(sc520cs_regs),
++};
++
++static inline struct sc820acs *to_sc820acs(struct v4l2_subdev *sd)
++{
++	return container_of_const(sd, struct sc820acs, sd);
++}
++
++static int sc820acs_power_on(struct device *dev)
++{
++	struct sc820acs *sensor = to_sc820acs(dev_get_drvdata(dev));
++	int ret;
++
++	ret = regulator_bulk_enable(ARRAY_SIZE(sensor->supplies),
++				    sensor->supplies);
++	if (ret)
++		return ret;
++
++	fsleep(1000);
++	ret = clk_prepare_enable(sensor->xclk);
++	if (ret) {
++		regulator_bulk_disable(ARRAY_SIZE(sensor->supplies),
++				       sensor->supplies);
++		return ret;
++	}
++
++	fsleep(1000);
++	gpiod_set_value_cansleep(sensor->reset_gpio, 0);
++	fsleep(5000);
++
++	return 0;
++}
++
++static int sc820acs_power_off(struct device *dev)
++{
++	struct sc820acs *sensor = to_sc820acs(dev_get_drvdata(dev));
++
++	gpiod_set_value_cansleep(sensor->reset_gpio, 1);
++	clk_disable_unprepare(sensor->xclk);
++	regulator_bulk_disable(ARRAY_SIZE(sensor->supplies), sensor->supplies);
++
++	return 0;
++}
++
++/*
++ * The gain is a coarse step of 1, 2, 4, 8, 16 or 32 times and a fine one from 128
++ * to 255, in 1/128.
++ */
++static int sc820acs_set_gain(struct sc820acs *sensor, u32 gain)
++{
++	static const u8 coarse[] = { 0x00, 0x08, 0x09, 0x0b, 0x0f, 0x1f };
++	unsigned int step = ilog2(gain / SC820ACS_GAIN_MIN);
++	int ret = 0;
++
++	cci_write(sensor->regmap, sensor->chip->coarse_gain_reg, coarse[step],
++		  &ret);
++	cci_write(sensor->regmap, SC820ACS_REG_FINE_GAIN, gain >> step, &ret);
++
++	return ret;
++}
++
++static int sc820acs_set_ctrl(struct v4l2_ctrl *ctrl)
++{
++	struct sc820acs *sensor = container_of_const(ctrl->handler,
++						     struct sc820acs, ctrls);
++	u32 height = sensor->chip->crop.height;
++	int ret = 0;
++
++	if (ctrl->id == V4L2_CID_VBLANK) {
++		s64 max = height + ctrl->val - SC820ACS_EXPOSURE_MARGIN;
++
++		ret = __v4l2_ctrl_modify_range(sensor->exposure,
++					       sensor->exposure->minimum, max,
++					       1, min(max, sensor->exposure->default_value));
++		if (ret)
++			return ret;
++	}
++
++	if (!pm_runtime_get_if_active(sensor->dev))
++		return 0;
++
++	switch (ctrl->id) {
++	case V4L2_CID_VBLANK:
++		ret = cci_write(sensor->regmap, SC820ACS_REG_VTS,
++				height + ctrl->val, NULL);
++		break;
++	case V4L2_CID_EXPOSURE:
++		ret = cci_write(sensor->regmap, SC820ACS_REG_EXPOSURE,
++				(ctrl->val * 2) << 4, NULL);
++		break;
++	case V4L2_CID_ANALOGUE_GAIN:
++		ret = sc820acs_set_gain(sensor, ctrl->val);
++		break;
++	default:
++		ret = -EINVAL;
++		break;
++	}
++
++	pm_runtime_put_autosuspend(sensor->dev);
++
++	return ret;
++}
++
++static const struct v4l2_ctrl_ops sc820acs_ctrl_ops = {
++	.s_ctrl = sc820acs_set_ctrl,
++};
++
++static int sc820acs_enum_mbus_code(struct v4l2_subdev *sd,
++				   struct v4l2_subdev_state *state,
++				   struct v4l2_subdev_mbus_code_enum *code)
++{
++	if (code->index)
++		return -EINVAL;
++
++	code->code = SC820ACS_MBUS_CODE;
++
++	return 0;
++}
++
++static int sc820acs_enum_frame_size(struct v4l2_subdev *sd,
++				    struct v4l2_subdev_state *state,
++				    struct v4l2_subdev_frame_size_enum *fse)
++{
++	const struct v4l2_rect *crop = &to_sc820acs(sd)->chip->crop;
++
++	if (fse->index || fse->code != SC820ACS_MBUS_CODE)
++		return -EINVAL;
++
++	fse->min_width = crop->width;
++	fse->max_width = crop->width;
++	fse->min_height = crop->height;
++	fse->max_height = crop->height;
++
++	return 0;
++}
++
++static int sc820acs_get_selection(struct v4l2_subdev *sd,
++				  const struct v4l2_subdev_client_info *ci,
++				  struct v4l2_subdev_state *state,
++				  struct v4l2_subdev_selection *sel)
++{
++	const struct sc820acs_chip *chip = to_sc820acs(sd)->chip;
++
++	switch (sel->target) {
++	case V4L2_SEL_TGT_CROP:
++	case V4L2_SEL_TGT_CROP_DEFAULT:
++		sel->r = chip->crop;
++		return 0;
++	case V4L2_SEL_TGT_CROP_BOUNDS:
++	case V4L2_SEL_TGT_NATIVE_SIZE:
++		sel->r = (struct v4l2_rect) {
++			.width = chip->native_width,
++			.height = chip->native_height,
++		};
++		return 0;
++	default:
++		return -EINVAL;
++	}
++}
++
++/* There is one mode, so the format never changes. */
++static int sc820acs_set_fmt(struct v4l2_subdev *sd,
++			    const struct v4l2_subdev_client_info *ci,
++			    struct v4l2_subdev_state *state,
++			    struct v4l2_subdev_format *fmt)
++{
++	return v4l2_subdev_get_fmt(sd, state, fmt);
++}
++
++static int sc820acs_init_state(struct v4l2_subdev *sd,
++			       struct v4l2_subdev_state *state)
++{
++	const struct v4l2_rect *crop = &to_sc820acs(sd)->chip->crop;
++	struct v4l2_mbus_framefmt *fmt = v4l2_subdev_state_get_format(state, 0);
++
++	fmt->width = crop->width;
++	fmt->height = crop->height;
++	fmt->code = SC820ACS_MBUS_CODE;
++	fmt->field = V4L2_FIELD_NONE;
++	fmt->colorspace = V4L2_COLORSPACE_RAW;
++	fmt->ycbcr_enc = V4L2_YCBCR_ENC_601;
++	fmt->quantization = V4L2_QUANTIZATION_FULL_RANGE;
++	fmt->xfer_func = V4L2_XFER_FUNC_NONE;
++
++	return 0;
++}
++
++static int sc820acs_identify(struct sc820acs *sensor)
++{
++	u64 id;
++	int ret;
++
++	ret = cci_read(sensor->regmap, SC820ACS_REG_CHIP_ID, &id, NULL);
++	if (ret)
++		return dev_err_probe(sensor->dev, ret, "failed to read the chip ID\n");
++
++	if (id != sensor->chip->chip_id)
++		return dev_err_probe(sensor->dev, -ENODEV,
++				     "chip ID is 0x%04llx, expected 0x%04x\n",
++				     id, sensor->chip->chip_id);
++
++	return 0;
++}
++
++static int sc820acs_enable_streams(struct v4l2_subdev *sd,
++				   struct v4l2_subdev_state *state, u32 pad,
++				   u64 streams_mask)
++{
++	struct sc820acs *sensor = to_sc820acs(sd);
++	const struct sc820acs_chip *chip = sensor->chip;
++	u64 factory;
++	int ret;
++
++	ret = pm_runtime_resume_and_get(sensor->dev);
++	if (ret)
++		return ret;
++
++	ret = cci_write(sensor->regmap, SC820ACS_REG_RESET, 1, NULL);
++	if (ret)
++		goto err_rpm_put;
++	fsleep(5000);
++
++	ret = cci_multi_reg_write(sensor->regmap, chip->regs, chip->num_regs,
++				  NULL);
++	if (ret)
++		goto err_rpm_put;
++
++	ret = cci_read(sensor->regmap, chip->factory_reg, &factory, NULL);
++	if (ret)
++		goto err_rpm_put;
++
++	if (!factory) {
++		ret = cci_write(sensor->regmap, SC820ACS_REG_TRIM,
++				chip->trim_unset, NULL);
++		if (ret)
++			goto err_rpm_put;
++	}
++
++	ret = __v4l2_ctrl_handler_setup(&sensor->ctrls);
++	if (ret)
++		goto err_rpm_put;
++
++	ret = cci_write(sensor->regmap, SC820ACS_REG_STREAM, 1, NULL);
++	if (ret)
++		goto err_rpm_put;
++
++	return 0;
++
++err_rpm_put:
++	dev_err(sensor->dev, "failed to start streaming: %d\n", ret);
++	pm_runtime_put_autosuspend(sensor->dev);
++
++	return ret;
++}
++
++static int sc820acs_disable_streams(struct v4l2_subdev *sd,
++				    struct v4l2_subdev_state *state, u32 pad,
++				    u64 streams_mask)
++{
++	struct sc820acs *sensor = to_sc820acs(sd);
++	int ret;
++
++	ret = cci_write(sensor->regmap, SC820ACS_REG_STREAM, 0, NULL);
++	if (ret)
++		dev_err(sensor->dev, "failed to stop streaming: %d\n", ret);
++
++	pm_runtime_put_autosuspend(sensor->dev);
++
++	return ret;
++}
++
++static const struct v4l2_subdev_video_ops sc820acs_video_ops = {
++	.s_stream = v4l2_subdev_s_stream_helper,
++};
++
++static const struct v4l2_subdev_pad_ops sc820acs_pad_ops = {
++	.enum_mbus_code = sc820acs_enum_mbus_code,
++	.enum_frame_size = sc820acs_enum_frame_size,
++	.get_fmt = v4l2_subdev_get_fmt,
++	.set_fmt = sc820acs_set_fmt,
++	.get_selection = sc820acs_get_selection,
++	.enable_streams = sc820acs_enable_streams,
++	.disable_streams = sc820acs_disable_streams,
++};
++
++static const struct v4l2_subdev_ops sc820acs_subdev_ops = {
++	.video = &sc820acs_video_ops,
++	.pad = &sc820acs_pad_ops,
++};
++
++static const struct v4l2_subdev_internal_ops sc820acs_internal_ops = {
++	.init_state = sc820acs_init_state,
++};
++
++static int sc820acs_check_endpoint(struct sc820acs *sensor)
++{
++	struct v4l2_fwnode_endpoint bus_cfg = {
++		.bus_type = V4L2_MBUS_CSI2_DPHY,
++	};
++	const struct sc820acs_chip *chip = sensor->chip;
++	struct device *dev = sensor->dev;
++	struct fwnode_handle *ep;
++	unsigned long bitmap;
++	int ret;
++
++	ep = fwnode_graph_get_endpoint_by_id(dev_fwnode(dev), 0, 0, 0);
++	if (!ep)
++		return dev_err_probe(dev, -EINVAL, "no endpoint\n");
++
++	ret = v4l2_fwnode_endpoint_alloc_parse(ep, &bus_cfg);
++	fwnode_handle_put(ep);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to parse the endpoint\n");
++
++	if (bus_cfg.bus.mipi_csi2.num_data_lanes != chip->num_lanes)
++		ret = dev_err_probe(dev, -EINVAL, "%u data lanes, expected %u\n",
++				    bus_cfg.bus.mipi_csi2.num_data_lanes,
++				    chip->num_lanes);
++	else
++		ret = v4l2_link_freq_to_bitmap(dev, bus_cfg.link_frequencies,
++					       bus_cfg.nr_of_link_frequencies,
++					       &chip->link_freq, 1, &bitmap);
++
++	v4l2_fwnode_endpoint_free(&bus_cfg);
++
++	return ret;
++}
++
++static int sc820acs_init_controls(struct sc820acs *sensor)
++{
++	const struct v4l2_ctrl_ops *ops = &sc820acs_ctrl_ops;
++	const struct sc820acs_chip *chip = sensor->chip;
++	struct v4l2_ctrl_handler *hdl = &sensor->ctrls;
++	struct v4l2_fwnode_device_properties props;
++	struct v4l2_ctrl *ctrl;
++	u32 hblank, vblank, exposure;
++	int ret;
++
++	ret = v4l2_fwnode_device_parse(sensor->dev, &props);
++	if (ret)
++		return ret;
++
++	v4l2_ctrl_handler_init(hdl, 8);
++
++	ctrl = v4l2_ctrl_new_int_menu(hdl, ops, V4L2_CID_LINK_FREQ, 0, 0,
++				      &chip->link_freq);
++	if (ctrl)
++		ctrl->flags |= V4L2_CTRL_FLAG_READ_ONLY;
++
++	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_PIXEL_RATE, chip->pixel_rate,
++			  chip->pixel_rate, 1, chip->pixel_rate);
++
++	hblank = chip->hts - chip->crop.width;
++	ctrl = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_HBLANK, hblank, hblank, 1,
++				 hblank);
++	if (ctrl)
++		ctrl->flags |= V4L2_CTRL_FLAG_READ_ONLY;
++
++	vblank = chip->vts - chip->crop.height;
++	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_VBLANK, vblank,
++			  SC820ACS_VTS_MAX - chip->crop.height, 1, vblank);
++
++	exposure = chip->vts - SC820ACS_EXPOSURE_MARGIN;
++	sensor->exposure = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_EXPOSURE,
++					     SC820ACS_EXPOSURE_MIN, exposure, 1,
++					     exposure);
++
++	v4l2_ctrl_new_std(hdl, ops, V4L2_CID_ANALOGUE_GAIN, SC820ACS_GAIN_MIN,
++			  chip->gain_max, 1, SC820ACS_GAIN_MIN);
++
++	v4l2_ctrl_new_fwnode_properties(hdl, ops, &props);
++
++	if (hdl->error) {
++		ret = hdl->error;
++		v4l2_ctrl_handler_free(hdl);
++		return ret;
++	}
++
++	sensor->sd.ctrl_handler = hdl;
++
++	return 0;
++}
++
++static int sc820acs_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct sc820acs *sensor;
++	unsigned int i;
++	int ret;
++
++	sensor = devm_kzalloc_obj(dev, *sensor);
++	if (!sensor)
++		return -ENOMEM;
++
++	sensor->dev = dev;
++	sensor->chip = device_get_match_data(dev);
++
++	ret = sc820acs_check_endpoint(sensor);
++	if (ret)
++		return ret;
++
++	sensor->regmap = devm_cci_regmap_init_i2c(client, 16);
++	if (IS_ERR(sensor->regmap))
++		return dev_err_probe(dev, PTR_ERR(sensor->regmap),
++				     "failed to set up the register map\n");
++
++	sensor->xclk = devm_v4l2_sensor_clk_get(dev, NULL);
++	if (IS_ERR(sensor->xclk))
++		return dev_err_probe(dev, PTR_ERR(sensor->xclk),
++				     "failed to get the clock\n");
++
++	if (clk_get_rate(sensor->xclk) != SC820ACS_XCLK_FREQ)
++		return dev_err_probe(dev, -EINVAL, "the clock is %lu Hz, not 24 MHz\n",
++				     clk_get_rate(sensor->xclk));
++
++	for (i = 0; i < ARRAY_SIZE(sensor->supplies); i++)
++		sensor->supplies[i].supply = sc820acs_supply_names[i];
++	ret = devm_regulator_bulk_get(dev, ARRAY_SIZE(sensor->supplies),
++				      sensor->supplies);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to get the supplies\n");
++
++	sensor->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(sensor->reset_gpio))
++		return dev_err_probe(dev, PTR_ERR(sensor->reset_gpio),
++				     "failed to get the reset GPIO\n");
++
++	v4l2_i2c_subdev_init(&sensor->sd, client, &sc820acs_subdev_ops);
++	v4l2_i2c_subdev_set_name(&sensor->sd, client, sensor->chip->name, NULL);
++	sensor->sd.internal_ops = &sc820acs_internal_ops;
++	sensor->sd.flags |= V4L2_SUBDEV_FL_HAS_DEVNODE;
++	sensor->sd.entity.function = MEDIA_ENT_F_CAM_SENSOR;
++	sensor->pad.flags = MEDIA_PAD_FL_SOURCE;
++
++	ret = sc820acs_power_on(dev);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to power on\n");
++
++	ret = sc820acs_identify(sensor);
++	if (ret)
++		goto err_power_off;
++
++	ret = sc820acs_init_controls(sensor);
++	if (ret) {
++		dev_err_probe(dev, ret, "failed to add the controls\n");
++		goto err_power_off;
++	}
++
++	ret = media_entity_pads_init(&sensor->sd.entity, 1, &sensor->pad);
++	if (ret) {
++		dev_err_probe(dev, ret, "failed to set up the media pad\n");
++		goto err_free_ctrls;
++	}
++
++	sensor->sd.state_lock = sensor->ctrls.lock;
++	ret = v4l2_subdev_init_finalize(&sensor->sd);
++	if (ret) {
++		dev_err_probe(dev, ret, "failed to set up the subdevice\n");
++		goto err_media_cleanup;
++	}
++
++	pm_runtime_set_active(dev);
++	pm_runtime_get_noresume(dev);
++	pm_runtime_enable(dev);
++	pm_runtime_set_autosuspend_delay(dev, 1000);
++	pm_runtime_use_autosuspend(dev);
++
++	ret = v4l2_async_register_subdev_sensor(&sensor->sd);
++	if (ret) {
++		dev_err_probe(dev, ret, "failed to register the subdevice\n");
++		goto err_rpm;
++	}
++
++	pm_runtime_put_autosuspend(dev);
++
++	return 0;
++
++err_rpm:
++	pm_runtime_dont_use_autosuspend(dev);
++	pm_runtime_disable(dev);
++	pm_runtime_put_noidle(dev);
++	pm_runtime_set_suspended(dev);
++	v4l2_subdev_cleanup(&sensor->sd);
++err_media_cleanup:
++	media_entity_cleanup(&sensor->sd.entity);
++err_free_ctrls:
++	v4l2_ctrl_handler_free(&sensor->ctrls);
++err_power_off:
++	sc820acs_power_off(dev);
++
++	return ret;
++}
++
++static void sc820acs_remove(struct i2c_client *client)
++{
++	struct v4l2_subdev *sd = i2c_get_clientdata(client);
++	struct sc820acs *sensor = to_sc820acs(sd);
++	struct device *dev = &client->dev;
++
++	v4l2_async_unregister_subdev(sd);
++	v4l2_subdev_cleanup(sd);
++	media_entity_cleanup(&sd->entity);
++	v4l2_ctrl_handler_free(&sensor->ctrls);
++
++	pm_runtime_dont_use_autosuspend(dev);
++	pm_runtime_disable(dev);
++	if (!pm_runtime_status_suspended(dev))
++		sc820acs_power_off(dev);
++	pm_runtime_set_suspended(dev);
++}
++
++static DEFINE_RUNTIME_DEV_PM_OPS(sc820acs_pm_ops, sc820acs_power_off,
++				 sc820acs_power_on, NULL);
++
++static const struct of_device_id sc820acs_of_match[] = {
++	{ .compatible = "smartsens,sc520cs", .data = &sc520cs_chip },
++	{ .compatible = "smartsens,sc820acs", .data = &sc820acs_chip },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, sc820acs_of_match);
++
++static struct i2c_driver sc820acs_driver = {
++	.driver = {
++		.name = "sc820acs",
++		.of_match_table = sc820acs_of_match,
++		.pm = pm_ptr(&sc820acs_pm_ops),
++	},
++	.probe = sc820acs_probe,
++	.remove = sc820acs_remove,
++};
++module_i2c_driver(sc820acs_driver);
++
++MODULE_DESCRIPTION("SmartSens SC820ACS and SC520CS image sensor driver");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/media/platform/mediatek/Kconfig b/drivers/media/platform/mediatek/Kconfig
+index df0983f..2cec2a7 100644
+--- a/drivers/media/platform/mediatek/Kconfig
++++ b/drivers/media/platform/mediatek/Kconfig
+@@ -2,6 +2,7 @@
+ 
+ comment "Mediatek media platform drivers"
+ 
++source "drivers/media/platform/mediatek/isp6s/Kconfig"
+ source "drivers/media/platform/mediatek/jpeg/Kconfig"
+ source "drivers/media/platform/mediatek/mdp/Kconfig"
+ source "drivers/media/platform/mediatek/vcodec/Kconfig"
+diff --git a/drivers/media/platform/mediatek/Makefile b/drivers/media/platform/mediatek/Makefile
+index a9e15e7..2942555 100644
+--- a/drivers/media/platform/mediatek/Makefile
++++ b/drivers/media/platform/mediatek/Makefile
+@@ -1,4 +1,5 @@
+ # SPDX-License-Identifier: GPL-2.0-only
++obj-y += isp6s/
+ obj-y += jpeg/
+ obj-y += mdp/
+ obj-y += vcodec/
+diff --git a/drivers/media/platform/mediatek/isp6s/Kconfig b/drivers/media/platform/mediatek/isp6s/Kconfig
+new file mode 100644
+index 0000000..5a134bf
+--- /dev/null
++++ b/drivers/media/platform/mediatek/isp6s/Kconfig
+@@ -0,0 +1,15 @@
++# SPDX-License-Identifier: GPL-2.0-only
++config VIDEO_MEDIATEK_ISP6S
++	tristate "MediaTek MT6835 camera capture"
++	depends on VIDEO_DEV && MEDIA_CONTROLLER && OF && PM
++	depends on ARCH_MEDIATEK || COMPILE_TEST
++	select V4L2_FWNODE
++	select VIDEO_V4L2_SUBDEV_API
++	select VIDEOBUF2_DMA_CONTIG
++	select VIDEOBUF2_V4L2
++	help
++	  This driver supports raw camera capture through the MediaTek MT6835
++	  SENINF CSI-2 receiver and the CAMSV DMA capture engine, which write
++	  the raw Bayer frames of a sensor to memory without processing them.
++
++	  To compile this driver as a module, choose M here.
+diff --git a/drivers/media/platform/mediatek/isp6s/Makefile b/drivers/media/platform/mediatek/isp6s/Makefile
+new file mode 100644
+index 0000000..0fb17ba
+--- /dev/null
++++ b/drivers/media/platform/mediatek/isp6s/Makefile
+@@ -0,0 +1,3 @@
++# SPDX-License-Identifier: GPL-2.0-only
++obj-$(CONFIG_VIDEO_MEDIATEK_ISP6S) += mtk-isp6s.o
++mtk-isp6s-y := mtk-isp6s-camsv.o mtk-isp6s-seninf.o
+diff --git a/drivers/media/platform/mediatek/isp6s/mtk-isp6s-camsv.c b/drivers/media/platform/mediatek/isp6s/mtk-isp6s-camsv.c
+new file mode 100755
+index 0000000..5855ca4
+--- /dev/null
++++ b/drivers/media/platform/mediatek/isp6s/mtk-isp6s-camsv.c
+@@ -0,0 +1,1055 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * MT6835 CAMSV camera capture.
++ *
++ * Based on the MT6983 CAMSV driver by Venkat Yadlapati. The register block is
++ * that of the MT8365 with the control registers moved up by 0x10; see the
++ * MT8365 CAMSV driver by Julien Stephan and others at BayLibre.
++ *
++ * Copyright (C) 2026 Matt Cabrices
++ */
++
++#include <linux/bitfield.h>
++#include <linux/clk.h>
++#include <linux/delay.h>
++#include <linux/dma-mapping.h>
++#include <linux/interrupt.h>
++#include <linux/io.h>
++#include <linux/iopoll.h>
++#include <linux/module.h>
++#include <linux/platform_device.h>
++#include <linux/pm_runtime.h>
++#include <media/media-device.h>
++#include <media/v4l2-async.h>
++#include <media/v4l2-common.h>
++#include <media/v4l2-device.h>
++#include <media/v4l2-fh.h>
++#include <media/v4l2-fwnode.h>
++#include <media/v4l2-ioctl.h>
++#include <media/videobuf2-dma-contig.h>
++#include <media/videobuf2-v4l2.h>
++
++#include "mtk-isp6s.h"
++
++#define CAMSV_MODULE_EN			0x0010
++#define CAMSV_TG_ENABLE			BIT(0)
++#define CAMSV_PACK_ENABLE		BIT(2)
++#define CAMSV_IMGO_ENABLE		BIT(4)
++#define CAMSV_FORMAT			0x0014
++#define CAMSV_FORMAT_RAW10		1
++#define CAMSV_INT_ENABLE		0x0018
++#define CAMSV_INT_STATUS		0x001c
++#define CAMSV_INT_TG_ERROR		(BIT(4) | BIT(5))
++#define CAMSV_INT_SOF			BIT(6)
++#define CAMSV_INT_DMA_ERROR		BIT(16)
++#define CAMSV_INT_MASK			(CAMSV_INT_TG_ERROR | CAMSV_INT_SOF | \
++					 CAMSV_INT_DMA_ERROR)
++#define CAMSV_SW_CTL			0x0020
++#define CAMSV_SW_RESET			BIT(0)
++#define CAMSV_RESET_ACK			BIT(1)
++#define CAMSV_HW_RESET			BIT(2)
++#define CAMSV_CLK_ENABLE		0x0030
++#define CAMSV_PIPE_CLOCKS		(BIT(0) | BIT(2) | BIT(15))
++#define CAMSV_PACK			0x004c
++/* The low five bits select the layout: 9 is packed RAW10, 13 has 16 bits per pixel. */
++#define CAMSV_PACK_RAW10_16BIT		13
++#define CAMSV_PACK_2_PIXELS		BIT(5)
++#define CAMSV_TG_SEN_MODE		0x0130
++#define CAMSV_TG_CMOS_ENABLE		BIT(0)
++#define CAMSV_TG_2_PIXELS		BIT(1)
++#define CAMSV_TG_VF_CON			0x0134
++#define CAMSV_TG_VFDATA_ENABLE		BIT(0)
++#define CAMSV_TG_GRAB_WIDTH		0x0138
++#define CAMSV_TG_GRAB_HEIGHT		0x013c
++#define CAMSV_TG_FRAME_SIZE		0x0168
++#define CAMSV_TG_STATUS			0x016c
++#define CAMSV_TG_STATE			GENMASK(13, 8)
++#define CAMSV_TG_IDLE			BIT(8)
++#define CAMSV_IMGO_ADDR			0x0420
++#define CAMSV_IMGO_OFFSET		0x0428
++#define CAMSV_IMGO_WIDTH		0x0430
++#define CAMSV_IMGO_HEIGHT		0x0434
++#define CAMSV_IMGO_STRIDE		0x0438
++#define CAMSV_IMGO_BUS_SIZE_EN		BIT(19)
++#define CAMSV_IMGO_BUS_SIZE_32		GENMASK(17, 16)
++#define CAMSV_IMGO_CROP			0x0448
++/* On after reset: a 64-byte header per frame goes to the address in 0x0804. */
++#define CAMSV_HEADER_CTL		0x0800
++#define CAMSV_HEADER_ENABLE		BIT(0)
++
++/* This CAMSV block is wired to the SENINF output of the same number. */
++#define CAMSV_CAMMUX			4
++#define CAMSV_STRIDE_ALIGN		4
++#define CAMSV_MAX_STRIDE		round_down(U16_MAX, CAMSV_STRIDE_ALIGN)
++
++struct camsv_input {
++	struct v4l2_subdev *sensor;
++	struct media_link *link;
++	unsigned int port;
++	unsigned int lanes;
++	unsigned int pad;
++};
++
++struct camsv_connection {
++	struct v4l2_async_connection asc;
++	unsigned int index;
++};
++
++struct camsv_buffer {
++	struct vb2_v4l2_buffer vb;
++	struct list_head queue;
++};
++
++struct mtk_camsv {
++	struct device *dev;
++	void __iomem *base;
++	struct mtk_seninf *seninf;
++	struct clk_bulk_data *clks;
++	unsigned int num_clks;
++	int irq;
++
++	struct media_device mdev;
++	struct media_pad pad;
++	struct v4l2_device v4l2_dev;
++	struct video_device vdev;
++	struct v4l2_async_notifier notifier;
++	struct vb2_queue queue;
++	struct mutex lock; /* ioctls, queue ownership and sensor binding */
++	struct camsv_input inputs[SENINF_NUM_PORTS];
++	unsigned int num_inputs;
++	unsigned int input;
++	struct v4l2_pix_format format;
++	bool switching_input; /* protected by mdev.graph_mutex */
++
++	/*
++	 * The hardware takes over the DMA address at each start of frame, so
++	 * the interrupt for one frame programs the address of the next. Frames
++	 * without a buffer from userspace go to the scratch buffer.
++	 */
++	void *scratch;
++	dma_addr_t scratch_addr;
++	size_t scratch_size;
++
++	/* Serialize the buffers below with the start of frame interrupt. */
++	spinlock_t dma_lock;
++	struct list_head pending;
++	struct camsv_buffer *next;
++	struct camsv_buffer *active;
++	u64 active_time;
++	u32 active_sequence;
++	u32 sequence;
++	bool running;
++	bool frame_error;
++};
++
++static u32 camsv_fourcc(u32 mbus_code)
++{
++	switch (mbus_code) {
++	case MEDIA_BUS_FMT_SBGGR10_1X10:
++		return V4L2_PIX_FMT_SBGGR10;
++	case MEDIA_BUS_FMT_SGBRG10_1X10:
++		return V4L2_PIX_FMT_SGBRG10;
++	case MEDIA_BUS_FMT_SGRBG10_1X10:
++		return V4L2_PIX_FMT_SGRBG10;
++	case MEDIA_BUS_FMT_SRGGB10_1X10:
++		return V4L2_PIX_FMT_SRGGB10;
++	default:
++		return 0;
++	}
++}
++
++static unsigned int camsv_line_bytes(unsigned int width)
++{
++	return width * sizeof(u16);
++}
++
++static int camsv_fill_pix(struct v4l2_pix_format *pix,
++			  const struct v4l2_mbus_framefmt *mbus, unsigned int stride)
++{
++	u32 fourcc = camsv_fourcc(mbus->code);
++	unsigned int min_stride;
++
++	if (!fourcc || mbus->width > 8192 || mbus->height > 8192 ||
++	    !mbus->width || !mbus->height || mbus->width % 4)
++		return -EINVAL;
++
++	min_stride = camsv_line_bytes(mbus->width);
++	stride = clamp_t(unsigned int, stride, min_stride, CAMSV_MAX_STRIDE);
++	*pix = (struct v4l2_pix_format) {
++		.width = mbus->width,
++		.height = mbus->height,
++		.pixelformat = fourcc,
++		.field = V4L2_FIELD_NONE,
++		.bytesperline = ALIGN(stride, CAMSV_STRIDE_ALIGN),
++		.colorspace = V4L2_COLORSPACE_RAW,
++		.xfer_func = V4L2_XFER_FUNC_NONE,
++		.quantization = V4L2_QUANTIZATION_FULL_RANGE,
++	};
++	pix->sizeimage = pix->bytesperline * pix->height;
++	return 0;
++}
++
++static int camsv_sensor_format(const struct camsv_input *input,
++			       struct v4l2_pix_format *pix)
++{
++	struct v4l2_subdev_format fmt = {
++		.which = V4L2_SUBDEV_FORMAT_ACTIVE,
++		.pad = input->pad,
++	};
++	int ret;
++
++	if (!input->sensor)
++		return -ENOLINK;
++	ret = v4l2_subdev_call_state_active(input->sensor, pad, get_fmt, &fmt);
++	return ret ? ret : camsv_fill_pix(pix, &fmt.format, 0);
++}
++
++static int camsv_reset(struct mtk_camsv *cam)
++{
++	void __iomem *base = cam->base;
++	u32 val;
++	int ret;
++
++	writel(0, base + CAMSV_SW_CTL);
++	writel(CAMSV_SW_RESET, base + CAMSV_SW_CTL);
++	ret = readl_poll_timeout(base + CAMSV_SW_CTL, val,
++				 val & CAMSV_RESET_ACK, 10, 100000);
++	writel(CAMSV_HW_RESET, base + CAMSV_SW_CTL);
++	writel(0, base + CAMSV_SW_CTL);
++	return ret;
++}
++
++static int camsv_config(struct mtk_camsv *cam)
++{
++	void __iomem *base = cam->base;
++	const struct v4l2_pix_format *pix = &cam->format;
++	u32 modules = CAMSV_TG_ENABLE | CAMSV_PACK_ENABLE | CAMSV_IMGO_ENABLE;
++	int ret;
++
++	writel(CAMSV_PIPE_CLOCKS, base + CAMSV_CLK_ENABLE);
++	ret = camsv_reset(cam);
++	if (ret)
++		return ret;
++
++	writel(0, base + CAMSV_INT_ENABLE);
++	readl(base + CAMSV_INT_STATUS);
++	writel(CAMSV_PIPE_CLOCKS, base + CAMSV_CLK_ENABLE);
++	writel(modules, base + CAMSV_MODULE_EN);
++	writel(CAMSV_FORMAT_RAW10, base + CAMSV_FORMAT);
++	writel(CAMSV_PACK_RAW10_16BIT | CAMSV_PACK_2_PIXELS, base + CAMSV_PACK);
++	writel(CAMSV_TG_2_PIXELS, base + CAMSV_TG_SEN_MODE);
++	writel(pix->width << 16, base + CAMSV_TG_GRAB_WIDTH);
++	writel(pix->height << 16, base + CAMSV_TG_GRAB_HEIGHT);
++	writel(0, base + CAMSV_IMGO_CROP);
++	writel(readl(base + CAMSV_HEADER_CTL) & ~CAMSV_HEADER_ENABLE,
++	       base + CAMSV_HEADER_CTL);
++	writel(0, base + CAMSV_IMGO_OFFSET);
++	writel(camsv_line_bytes(pix->width) - 1, base + CAMSV_IMGO_WIDTH);
++	writel(pix->height - 1, base + CAMSV_IMGO_HEIGHT);
++	writel(pix->bytesperline | CAMSV_IMGO_BUS_SIZE_EN | CAMSV_IMGO_BUS_SIZE_32,
++	       base + CAMSV_IMGO_STRIDE);
++	/*
++	 * Register double buffering stays off: with it, the output address is
++	 * never taken over again and every frame lands in the first buffer.
++	 * Without it the address is latched when a frame starts.
++	 */
++	writel(lower_32_bits(cam->scratch_addr), base + CAMSV_IMGO_ADDR);
++	writel(CAMSV_TG_2_PIXELS | CAMSV_TG_CMOS_ENABLE, base + CAMSV_TG_SEN_MODE);
++	return 0;
++}
++
++static void camsv_disable(struct mtk_camsv *cam)
++{
++	void __iomem *base = cam->base;
++	u32 status;
++	int ret;
++
++	writel(0, base + CAMSV_TG_VF_CON);
++	ret = readl_poll_timeout(base + CAMSV_TG_STATUS, status,
++				 (status & CAMSV_TG_STATE) == CAMSV_TG_IDLE,
++				 10, 100000);
++	if (ret)
++		dev_warn(cam->dev, "timing generator did not go idle: %#x\n", status);
++	dev_dbg(cam->dev, "stream stopped: IRQ %08x, TG %08x, frame %08x\n",
++		readl(base + CAMSV_INT_STATUS), status, readl(base + CAMSV_TG_FRAME_SIZE));
++	ret = camsv_reset(cam);
++	if (ret)
++		dev_warn(cam->dev, "DMA reset timed out\n");
++	writel(0, base + CAMSV_MODULE_EN);
++	writel(0, base + CAMSV_TG_SEN_MODE);
++	writel(0, base + CAMSV_CLK_ENABLE);
++}
++
++/* Choose where the frame after the current one goes. */
++static void camsv_program_next(struct mtk_camsv *cam)
++{
++	dma_addr_t addr = cam->scratch_addr;
++
++	cam->next = list_first_entry_or_null(&cam->pending, struct camsv_buffer, queue);
++	if (cam->next) {
++		list_del(&cam->next->queue);
++		addr = vb2_dma_contig_plane_dma_addr(&cam->next->vb.vb2_buf, 0);
++	}
++	/* The hardware has 32-bit addresses; the IOMMU driver keeps ours below 4 GiB. */
++	writel(lower_32_bits(addr), cam->base + CAMSV_IMGO_ADDR);
++}
++
++static irqreturn_t camsv_irq(int irq, void *data)
++{
++	struct mtk_camsv *cam = data;
++	struct camsv_buffer *done = NULL;
++	enum vb2_buffer_state result = VB2_BUF_STATE_DONE;
++	u32 status = readl(cam->base + CAMSV_INT_STATUS);
++
++	if (!status)
++		return IRQ_NONE;
++
++	spin_lock(&cam->dma_lock);
++	if (status & (CAMSV_INT_DMA_ERROR | CAMSV_INT_TG_ERROR)) {
++		cam->frame_error = true;
++		/* These stay active, and would interrupt without end: once per frame is enough. */
++		if (cam->running)
++			writel(CAMSV_INT_SOF, cam->base + CAMSV_INT_ENABLE);
++		dev_dbg_ratelimited(cam->dev, "status %08x, frame %08x\n", status,
++				    readl(cam->base + CAMSV_TG_FRAME_SIZE));
++	}
++	if (cam->running && status & CAMSV_INT_SOF) {
++		/* A new frame has begun: the one before it is complete. */
++		done = cam->active;
++		if (done) {
++			done->vb.sequence = cam->active_sequence;
++			done->vb.field = V4L2_FIELD_NONE;
++			done->vb.vb2_buf.timestamp = cam->active_time;
++			if (cam->frame_error)
++				result = VB2_BUF_STATE_ERROR;
++		}
++		if (cam->frame_error)
++			writel(CAMSV_INT_MASK, cam->base + CAMSV_INT_ENABLE);
++		cam->frame_error = false;
++		cam->active = cam->next;
++		cam->active_time = ktime_get_ns();
++		cam->active_sequence = cam->sequence++;
++		camsv_program_next(cam);
++	}
++	spin_unlock(&cam->dma_lock);
++
++	if (done)
++		vb2_buffer_done(&done->vb.vb2_buf, result);
++	return IRQ_HANDLED;
++}
++
++static int camsv_queue_setup(struct vb2_queue *q, unsigned int *buffers,
++			     unsigned int *planes, unsigned int sizes[],
++			     struct device *alloc_devs[])
++{
++	struct mtk_camsv *cam = vb2_get_drv_priv(q);
++	unsigned int size = cam->format.sizeimage;
++
++	if (!size)
++		return -ENOLINK;
++	if (*planes)
++		return *planes == 1 && sizes[0] >= size ? 0 : -EINVAL;
++	*planes = 1;
++	sizes[0] = size;
++	return 0;
++}
++
++static int camsv_buffer_prepare(struct vb2_buffer *vb)
++{
++	struct mtk_camsv *cam = vb2_get_drv_priv(vb->vb2_queue);
++	unsigned int size = cam->format.sizeimage;
++
++	if (vb2_plane_size(vb, 0) < size)
++		return -EINVAL;
++	vb2_set_plane_payload(vb, 0, size);
++	return 0;
++}
++
++static void camsv_buffer_queue(struct vb2_buffer *vb)
++{
++	struct mtk_camsv *cam = vb2_get_drv_priv(vb->vb2_queue);
++	struct camsv_buffer *buf = container_of(to_vb2_v4l2_buffer(vb),
++					      struct camsv_buffer, vb);
++	unsigned long flags;
++
++	spin_lock_irqsave(&cam->dma_lock, flags);
++	list_add_tail(&buf->queue, &cam->pending);
++	spin_unlock_irqrestore(&cam->dma_lock, flags);
++}
++
++static void camsv_return_buffers(struct mtk_camsv *cam, enum vb2_buffer_state state)
++{
++	struct camsv_buffer *buf, *next;
++	unsigned long flags;
++	LIST_HEAD(pending);
++
++	spin_lock_irqsave(&cam->dma_lock, flags);
++	cam->running = false;
++	if (cam->next) {
++		list_add(&cam->next->queue, &cam->pending);
++		cam->next = NULL;
++	}
++	if (cam->active) {
++		list_add(&cam->active->queue, &cam->pending);
++		cam->active = NULL;
++	}
++	list_splice_init(&cam->pending, &pending);
++	spin_unlock_irqrestore(&cam->dma_lock, flags);
++
++	list_for_each_entry_safe(buf, next, &pending, queue) {
++		list_del(&buf->queue);
++		vb2_buffer_done(&buf->vb.vb2_buf, state);
++	}
++}
++
++static void camsv_free_scratch(struct mtk_camsv *cam)
++{
++	dma_free_attrs(cam->dev, cam->scratch_size, cam->scratch, cam->scratch_addr,
++		       DMA_ATTR_NO_KERNEL_MAPPING);
++}
++
++static int camsv_start_streaming(struct vb2_queue *q, unsigned int count)
++{
++	struct mtk_camsv *cam = vb2_get_drv_priv(q);
++	struct camsv_input *input = &cam->inputs[cam->input];
++	struct v4l2_subdev *sensor = input->sensor;
++	unsigned long flags;
++	s64 freq;
++	int ret;
++
++	if (!sensor || !(input->link->flags & MEDIA_LNK_FL_ENABLED)) {
++		ret = -ENOLINK;
++		goto return_buffers;
++	}
++	freq = v4l2_get_link_freq(&sensor->entity.pads[input->pad], 10, input->lanes * 2);
++	if (freq <= 0) {
++		ret = freq ? freq : -EINVAL;
++		dev_err(cam->dev, "%s link frequency unavailable: %d\n", sensor->name, ret);
++		goto return_buffers;
++	}
++
++	cam->scratch_size = PAGE_ALIGN(cam->format.sizeimage);
++	cam->scratch = dma_alloc_attrs(cam->dev, cam->scratch_size, &cam->scratch_addr,
++				       GFP_KERNEL, DMA_ATTR_NO_KERNEL_MAPPING);
++	if (!cam->scratch) {
++		ret = -ENOMEM;
++		goto return_buffers;
++	}
++	ret = pm_runtime_resume_and_get(cam->dev);
++	if (ret < 0)
++		goto free_scratch;
++	ret = clk_bulk_prepare_enable(cam->num_clks, cam->clks);
++	if (ret)
++		goto suspend;
++	ret = camsv_config(cam);
++	if (ret)
++		goto disable_clocks;
++	ret = mtk_seninf_start(cam->seninf, input->port, input->lanes, cam->format.width,
++			       cam->format.height, CAMSV_CAMMUX, freq);
++	if (ret)
++		goto disable_camsv;
++
++	spin_lock_irqsave(&cam->dma_lock, flags);
++	cam->sequence = 0;
++	cam->frame_error = false;
++	cam->running = true;
++	camsv_program_next(cam);
++	spin_unlock_irqrestore(&cam->dma_lock, flags);
++	writel(CAMSV_INT_MASK, cam->base + CAMSV_INT_ENABLE);
++	enable_irq(cam->irq);
++	writel(CAMSV_TG_VFDATA_ENABLE, cam->base + CAMSV_TG_VF_CON);
++	ret = v4l2_subdev_enable_streams(sensor, input->pad, BIT_ULL(0));
++	if (!ret)
++		return 0;
++	dev_err(cam->dev, "%s stream start failed: %d\n", sensor->name, ret);
++
++	disable_irq(cam->irq);
++	writel(0, cam->base + CAMSV_INT_ENABLE);
++	spin_lock_irqsave(&cam->dma_lock, flags);
++	cam->running = false;
++	spin_unlock_irqrestore(&cam->dma_lock, flags);
++	camsv_disable(cam);
++	mtk_seninf_stop(cam->seninf, input->port, CAMSV_CAMMUX);
++	goto disable_clocks;
++
++disable_camsv:
++	camsv_disable(cam);
++disable_clocks:
++	clk_bulk_disable_unprepare(cam->num_clks, cam->clks);
++suspend:
++	pm_runtime_put(cam->dev);
++free_scratch:
++	camsv_free_scratch(cam);
++return_buffers:
++	camsv_return_buffers(cam, VB2_BUF_STATE_QUEUED);
++	return ret;
++}
++
++static void camsv_stop_streaming(struct vb2_queue *q)
++{
++	struct mtk_camsv *cam = vb2_get_drv_priv(q);
++	struct camsv_input *input = &cam->inputs[cam->input];
++	unsigned long flags;
++
++	disable_irq(cam->irq);
++	writel(0, cam->base + CAMSV_INT_ENABLE);
++	spin_lock_irqsave(&cam->dma_lock, flags);
++	cam->running = false;
++	spin_unlock_irqrestore(&cam->dma_lock, flags);
++	camsv_disable(cam);
++	v4l2_subdev_disable_streams(input->sensor, input->pad, BIT_ULL(0));
++	mtk_seninf_stop(cam->seninf, input->port, CAMSV_CAMMUX);
++	clk_bulk_disable_unprepare(cam->num_clks, cam->clks);
++	pm_runtime_put(cam->dev);
++	camsv_free_scratch(cam);
++	camsv_return_buffers(cam, VB2_BUF_STATE_ERROR);
++}
++
++static const struct vb2_ops camsv_queue_ops = {
++	.queue_setup = camsv_queue_setup,
++	.buf_prepare = camsv_buffer_prepare,
++	.buf_queue = camsv_buffer_queue,
++	.start_streaming = camsv_start_streaming,
++	.stop_streaming = camsv_stop_streaming,
++};
++
++static int camsv_querycap(struct file *file, void *priv, struct v4l2_capability *cap)
++{
++	strscpy(cap->driver, "mtk-isp6s", sizeof(cap->driver));
++	strscpy(cap->card, "MT6835 CAMSV", sizeof(cap->card));
++	return 0;
++}
++
++static int camsv_enum_input(struct file *file, void *priv, struct v4l2_input *info)
++{
++	struct mtk_camsv *cam = video_drvdata(file);
++	const struct camsv_input *input;
++
++	if (info->index >= cam->num_inputs)
++		return -EINVAL;
++	input = &cam->inputs[info->index];
++	info->type = V4L2_INPUT_TYPE_CAMERA;
++	if (input->sensor) {
++		strscpy(info->name, input->sensor->name, sizeof(info->name));
++	} else {
++		snprintf(info->name, sizeof(info->name), "CSI-%u", input->port);
++		info->status = V4L2_IN_ST_NO_SIGNAL;
++	}
++	return 0;
++}
++
++static int camsv_g_input(struct file *file, void *priv, unsigned int *index)
++{
++	struct mtk_camsv *cam = video_drvdata(file);
++
++	*index = cam->input;
++	return 0;
++}
++
++static int camsv_s_input(struct file *file, void *priv, unsigned int index)
++{
++	struct mtk_camsv *cam = video_drvdata(file);
++	struct media_link *previous = cam->inputs[cam->input].link;
++	struct media_link *next;
++	int ret;
++
++	if (index >= cam->num_inputs)
++		return -EINVAL;
++	next = cam->inputs[index].link;
++	if (!next)
++		return -ENOLINK;
++	if (next->flags & MEDIA_LNK_FL_ENABLED)
++		return 0;
++	if (vb2_is_busy(&cam->queue))
++		return -EBUSY;
++
++	mutex_lock(&cam->mdev.graph_mutex);
++	cam->switching_input = true;
++	if (previous && previous->flags & MEDIA_LNK_FL_ENABLED) {
++		ret = __media_entity_setup_link(previous, previous->flags & ~MEDIA_LNK_FL_ENABLED);
++		if (ret)
++			goto unlock;
++	} else {
++		previous = NULL;
++	}
++
++	ret = __media_entity_setup_link(next, next->flags | MEDIA_LNK_FL_ENABLED);
++	if (ret && previous)
++		__media_entity_setup_link(previous, previous->flags | MEDIA_LNK_FL_ENABLED);
++
++unlock:
++	cam->switching_input = false;
++	mutex_unlock(&cam->mdev.graph_mutex);
++	return ret;
++}
++
++static int camsv_enum_fmt(struct file *file, void *priv, struct v4l2_fmtdesc *fmt)
++{
++	struct mtk_camsv *cam = video_drvdata(file);
++
++	if (fmt->index || !cam->format.pixelformat)
++		return -EINVAL;
++	fmt->pixelformat = cam->format.pixelformat;
++	return 0;
++}
++
++static int camsv_g_fmt(struct file *file, void *priv, struct v4l2_format *fmt)
++{
++	struct mtk_camsv *cam = video_drvdata(file);
++
++	if (!cam->format.sizeimage)
++		return -ENOLINK;
++	fmt->fmt.pix = cam->format;
++	return 0;
++}
++
++static int camsv_set_fmt(struct mtk_camsv *cam, struct v4l2_pix_format *pix, bool active)
++{
++	struct camsv_input *input = &cam->inputs[cam->input];
++	static struct lock_class_key key;
++	struct v4l2_subdev_state *state;
++	struct v4l2_subdev_format fmt = {
++		.which = V4L2_SUBDEV_FORMAT_ACTIVE,
++		.pad = input->pad,
++	};
++	int ret;
++
++	if (!input->sensor)
++		return -ENOLINK;
++	ret = v4l2_subdev_call_state_active(input->sensor, pad, get_fmt, &fmt);
++	if (ret)
++		return ret;
++	fmt.which = active ? V4L2_SUBDEV_FORMAT_ACTIVE : V4L2_SUBDEV_FORMAT_TRY;
++	fmt.format.width = pix->width;
++	fmt.format.height = pix->height;
++	if (active) {
++		state = v4l2_subdev_get_unlocked_active_state(input->sensor);
++	} else {
++		state = __v4l2_subdev_state_alloc(input->sensor, "mtk-camsv:try", &key);
++		if (IS_ERR(state))
++			return PTR_ERR(state);
++	}
++	if (state)
++		v4l2_subdev_lock_state(state);
++	ret = v4l2_subdev_call(input->sensor, pad, set_fmt, NULL, state, &fmt);
++	if (state)
++		v4l2_subdev_unlock_state(state);
++	if (!active)
++		__v4l2_subdev_state_free(state);
++	return ret ? ret : camsv_fill_pix(pix, &fmt.format, pix->bytesperline);
++}
++
++static int camsv_try_fmt(struct file *file, void *priv, struct v4l2_format *fmt)
++{
++	return camsv_set_fmt(video_drvdata(file), &fmt->fmt.pix, false);
++}
++
++static int camsv_s_fmt(struct file *file, void *priv, struct v4l2_format *fmt)
++{
++	struct mtk_camsv *cam = video_drvdata(file);
++	int ret;
++
++	if (vb2_is_busy(&cam->queue))
++		return -EBUSY;
++	ret = camsv_set_fmt(cam, &fmt->fmt.pix, true);
++	if (!ret)
++		cam->format = fmt->fmt.pix;
++	return ret;
++}
++
++static int camsv_enum_framesizes(struct file *file, void *priv,
++				 struct v4l2_frmsizeenum *fsize)
++{
++	struct mtk_camsv *cam = video_drvdata(file);
++	struct camsv_input *input = &cam->inputs[cam->input];
++	struct v4l2_subdev_format fmt = { .which = V4L2_SUBDEV_FORMAT_ACTIVE };
++	struct v4l2_subdev_frame_size_enum size = {
++		.index = fsize->index,
++		.pad = input->pad,
++		.which = V4L2_SUBDEV_FORMAT_ACTIVE,
++	};
++	int ret;
++
++	if (!input->sensor || fsize->pixel_format != cam->format.pixelformat)
++		return -EINVAL;
++	fmt.pad = input->pad;
++	ret = v4l2_subdev_call_state_active(input->sensor, pad, get_fmt, &fmt);
++	if (ret)
++		return ret;
++	size.code = fmt.format.code;
++	ret = v4l2_subdev_call_state_active(input->sensor, pad, enum_frame_size, &size);
++	if (ret)
++		return ret;
++	fsize->type = V4L2_FRMSIZE_TYPE_DISCRETE;
++	fsize->discrete.width = size.max_width;
++	fsize->discrete.height = size.max_height;
++	return 0;
++}
++
++static const struct v4l2_ioctl_ops camsv_ioctl_ops = {
++	.vidioc_querycap = camsv_querycap,
++	.vidioc_enum_input = camsv_enum_input,
++	.vidioc_g_input = camsv_g_input,
++	.vidioc_s_input = camsv_s_input,
++	.vidioc_enum_fmt_vid_cap = camsv_enum_fmt,
++	.vidioc_g_fmt_vid_cap = camsv_g_fmt,
++	.vidioc_s_fmt_vid_cap = camsv_s_fmt,
++	.vidioc_try_fmt_vid_cap = camsv_try_fmt,
++	.vidioc_enum_framesizes = camsv_enum_framesizes,
++	.vidioc_reqbufs = vb2_ioctl_reqbufs,
++	.vidioc_create_bufs = vb2_ioctl_create_bufs,
++	.vidioc_prepare_buf = vb2_ioctl_prepare_buf,
++	.vidioc_querybuf = vb2_ioctl_querybuf,
++	.vidioc_qbuf = vb2_ioctl_qbuf,
++	.vidioc_dqbuf = vb2_ioctl_dqbuf,
++	.vidioc_expbuf = vb2_ioctl_expbuf,
++	.vidioc_streamon = vb2_ioctl_streamon,
++	.vidioc_streamoff = vb2_ioctl_streamoff,
++};
++
++static const struct v4l2_file_operations camsv_fops = {
++	.owner = THIS_MODULE,
++	.open = v4l2_fh_open,
++	.release = vb2_fop_release,
++	.poll = vb2_fop_poll,
++	.mmap = vb2_fop_mmap,
++	.unlocked_ioctl = video_ioctl2,
++};
++
++static int camsv_link_notify(struct media_link *link, u32 flags, unsigned int notification)
++{
++	struct mtk_camsv *cam = container_of(link->graph_obj.mdev, struct mtk_camsv, mdev);
++
++	/* VIDIOC_S_INPUT already holds the video lock. */
++	if (cam->switching_input)
++		return 0;
++
++	/*
++	 * V4L2 ioctls can take the graph mutex under the video lock.
++	 * An MC link change holds the graph mutex first.
++	 */
++	if (notification == MEDIA_DEV_NOTIFY_PRE_LINK_CH)
++		return mutex_trylock(&cam->lock) ? 0 : -EBUSY;
++
++	mutex_unlock(&cam->lock);
++	return 0;
++}
++
++static const struct media_device_ops camsv_media_ops = {
++	.link_notify = camsv_link_notify,
++};
++
++static int camsv_link_setup(struct media_entity *entity, const struct media_pad *local,
++			    const struct media_pad *remote, u32 flags)
++{
++	struct mtk_camsv *cam = video_get_drvdata(media_entity_to_video_device(entity));
++	unsigned int i;
++	int ret;
++
++	lockdep_assert_held(&cam->lock);
++	lockdep_assert_held(&cam->mdev.graph_mutex);
++
++	if (vb2_is_busy(&cam->queue))
++		return -EBUSY;
++	if (!(flags & MEDIA_LNK_FL_ENABLED))
++		return 0;
++	if (media_pad_remote_pad_first(local))
++		return -EBUSY;
++
++	for (i = 0; i < cam->num_inputs; i++) {
++		struct camsv_input *input = &cam->inputs[i];
++
++		if (!input->sensor || remote != &input->sensor->entity.pads[input->pad])
++			continue;
++		ret = camsv_sensor_format(input, &cam->format);
++		if (!ret)
++			cam->input = i;
++		return ret;
++	}
++
++	return -ENOLINK;
++}
++
++static const struct media_entity_operations camsv_entity_ops = {
++	.link_setup = camsv_link_setup,
++};
++
++static int camsv_bound(struct v4l2_async_notifier *notifier,
++		       struct v4l2_subdev *sd, struct v4l2_async_connection *asc)
++{
++	struct mtk_camsv *cam = container_of(notifier, struct mtk_camsv, notifier);
++	struct camsv_connection *conn = container_of(asc, struct camsv_connection, asc);
++	struct camsv_input *input = &cam->inputs[conn->index];
++	u32 flags = 0;
++	int pad, ret = 0;
++
++	pad = media_entity_get_fwnode_pad(&sd->entity, asc->match.fwnode, MEDIA_PAD_FL_SOURCE);
++	if (pad < 0)
++		return pad;
++	mutex_lock(&cam->lock);
++	mutex_lock(&cam->mdev.graph_mutex);
++	input->sensor = sd;
++	input->pad = pad;
++	if (conn->index == cam->input && !vb2_is_busy(&cam->queue)) {
++		ret = camsv_sensor_format(input, &cam->format);
++		flags = MEDIA_LNK_FL_ENABLED;
++	}
++	if (!ret)
++		ret = media_create_pad_link(&sd->entity, pad, &cam->vdev.entity, 0, flags);
++	if (ret)
++		input->sensor = NULL;
++	else
++		input->link = media_entity_find_link(&sd->entity.pads[pad], &cam->pad);
++	mutex_unlock(&cam->mdev.graph_mutex);
++	mutex_unlock(&cam->lock);
++	return ret;
++}
++
++static void camsv_unbind(struct v4l2_async_notifier *notifier,
++			 struct v4l2_subdev *sd, struct v4l2_async_connection *asc)
++{
++	struct mtk_camsv *cam = container_of(notifier, struct mtk_camsv, notifier);
++	struct camsv_connection *conn = container_of(asc, struct camsv_connection, asc);
++	struct camsv_input *input = &cam->inputs[conn->index];
++
++	mutex_lock(&cam->lock);
++	if (conn->index == cam->input && vb2_is_streaming(&cam->queue))
++		vb2_streamoff(&cam->queue, cam->queue.type);
++	input->sensor = NULL;
++	input->link = NULL;
++	mutex_unlock(&cam->lock);
++}
++
++static int camsv_complete(struct v4l2_async_notifier *notifier)
++{
++	struct mtk_camsv *cam = container_of(notifier, struct mtk_camsv, notifier);
++	int ret;
++
++	ret = v4l2_device_register_subdev_nodes(&cam->v4l2_dev);
++	if (ret || cam->mdev.devnode)
++		return ret;
++
++	return media_device_register(&cam->mdev);
++}
++
++static const struct v4l2_async_notifier_operations camsv_notify_ops = {
++	.bound = camsv_bound,
++	.unbind = camsv_unbind,
++	.complete = camsv_complete,
++};
++
++static int camsv_add_sensors(struct mtk_camsv *cam)
++{
++	struct device *seninf = mtk_seninf_dev(cam->seninf);
++	struct fwnode_handle *endpoint;
++	unsigned int port;
++
++	/* Enumerate CSI inputs in port order regardless of DT source order. */
++	for (port = 0; port < SENINF_NUM_PORTS; port++) {
++		struct v4l2_fwnode_endpoint local = { .bus_type = V4L2_MBUS_CSI2_DPHY };
++		struct camsv_connection *conn;
++		unsigned int lanes;
++		int ret;
++
++		endpoint = fwnode_graph_get_endpoint_by_id(dev_fwnode(seninf), port, 0, 0);
++		if (!endpoint)
++			continue;
++		ret = v4l2_fwnode_endpoint_parse(endpoint, &local);
++		lanes = local.bus.mipi_csi2.num_data_lanes;
++		if (ret || (lanes != 2 && lanes != 4)) {
++			fwnode_handle_put(endpoint);
++			return ret ? ret : -EINVAL;
++		}
++		conn = v4l2_async_nf_add_fwnode_remote(&cam->notifier, endpoint,
++						       struct camsv_connection);
++		fwnode_handle_put(endpoint);
++		if (IS_ERR(conn))
++			return PTR_ERR(conn);
++		conn->index = cam->num_inputs;
++		cam->inputs[cam->num_inputs].lanes = lanes;
++		cam->inputs[cam->num_inputs++].port = port;
++	}
++	return cam->num_inputs ? 0 : -ENODEV;
++}
++
++static void camsv_release(struct v4l2_device *v4l2_dev)
++{
++	struct mtk_camsv *cam = container_of(v4l2_dev, struct mtk_camsv, v4l2_dev);
++
++	media_entity_cleanup(&cam->vdev.entity);
++	media_device_cleanup(&cam->mdev);
++	mutex_destroy(&cam->lock);
++	kfree(cam);
++}
++
++static int camsv_register(struct mtk_camsv *cam)
++{
++	int ret;
++
++	v4l2_async_nf_init(&cam->notifier, &cam->v4l2_dev);
++	cam->notifier.ops = &camsv_notify_ops;
++	ret = camsv_add_sensors(cam);
++	if (ret)
++		goto cleanup_notifier;
++	cam->queue = (struct vb2_queue) {
++		.type = V4L2_BUF_TYPE_VIDEO_CAPTURE,
++		.io_modes = VB2_MMAP | VB2_DMABUF,
++		.drv_priv = cam,
++		.buf_struct_size = sizeof(struct camsv_buffer),
++		.ops = &camsv_queue_ops,
++		.mem_ops = &vb2_dma_contig_memops,
++		.timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC,
++		.lock = &cam->lock,
++		.min_queued_buffers = 1,
++		/* One being filled, one programmed for the next frame, one with the user. */
++		.min_reqbufs_allocation = 3,
++		.dev = cam->dev,
++	};
++	ret = vb2_queue_init(&cam->queue);
++	if (ret)
++		goto cleanup_notifier;
++	cam->vdev = (struct video_device) {
++		.name = "mtk-camsv",
++		.v4l2_dev = &cam->v4l2_dev,
++		.fops = &camsv_fops,
++		.ioctl_ops = &camsv_ioctl_ops,
++		.release = video_device_release_empty,
++		.lock = &cam->lock,
++		.queue = &cam->queue,
++		.device_caps = V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_STREAMING,
++	};
++	cam->vdev.entity.ops = &camsv_entity_ops;
++	cam->pad.flags = MEDIA_PAD_FL_SINK | MEDIA_PAD_FL_MUST_CONNECT;
++	ret = media_entity_pads_init(&cam->vdev.entity, 1, &cam->pad);
++	if (ret)
++		goto release_queue;
++
++	video_set_drvdata(&cam->vdev, cam);
++	ret = video_register_device(&cam->vdev, VFL_TYPE_VIDEO, -1);
++	if (ret)
++		goto release_queue;
++
++	ret = v4l2_async_nf_register(&cam->notifier);
++	if (!ret)
++		return 0;
++
++	vb2_video_unregister_device(&cam->vdev);
++	goto cleanup_notifier;
++release_queue:
++	vb2_queue_release(&cam->queue);
++cleanup_notifier:
++	v4l2_async_nf_cleanup(&cam->notifier);
++	return ret;
++}
++
++static int camsv_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct mtk_camsv *cam;
++	int ret;
++
++	cam = kzalloc_obj(*cam);
++	if (!cam)
++		return -ENOMEM;
++	cam->dev = dev;
++	cam->v4l2_dev.release = camsv_release;
++	cam->v4l2_dev.mdev = &cam->mdev;
++	cam->mdev.dev = dev;
++	cam->mdev.ops = &camsv_media_ops;
++	strscpy(cam->mdev.driver_name, "mtk-isp6s", sizeof(cam->mdev.driver_name));
++	strscpy(cam->mdev.model, "MT6835 CAMSV", sizeof(cam->mdev.model));
++	media_device_init(&cam->mdev);
++	mutex_init(&cam->lock);
++	spin_lock_init(&cam->dma_lock);
++	INIT_LIST_HEAD(&cam->pending);
++	cam->seninf = mtk_seninf_get(dev);
++	if (IS_ERR(cam->seninf)) {
++		ret = PTR_ERR(cam->seninf);
++		goto free_cam;
++	}
++	cam->base = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(cam->base)) {
++		ret = PTR_ERR(cam->base);
++		goto free_cam;
++	}
++	ret = devm_clk_bulk_get_all(dev, &cam->clks);
++	if (ret < 0)
++		goto free_cam;
++	cam->num_clks = ret;
++	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));
++	if (ret)
++		goto free_cam;
++	cam->irq = platform_get_irq(pdev, 0);
++	if (cam->irq < 0) {
++		ret = cam->irq;
++		goto free_cam;
++	}
++	ret = devm_request_irq(dev, cam->irq, camsv_irq, IRQF_NO_AUTOEN, dev_name(dev), cam);
++	if (ret)
++		goto free_cam;
++	ret = devm_pm_runtime_enable(dev);
++	if (ret)
++		goto free_cam;
++	ret = v4l2_device_register(dev, &cam->v4l2_dev);
++	if (ret)
++		goto free_cam;
++	ret = camsv_register(cam);
++	if (ret) {
++		v4l2_device_unregister(&cam->v4l2_dev);
++		v4l2_device_put(&cam->v4l2_dev);
++		return dev_err_probe(dev, ret, "failed to register CAMSV\n");
++	}
++	platform_set_drvdata(pdev, cam);
++	return 0;
++
++free_cam:
++	camsv_release(&cam->v4l2_dev);
++	return dev_err_probe(dev, ret, "failed to register CAMSV\n");
++}
++
++static void camsv_remove(struct platform_device *pdev)
++{
++	struct mtk_camsv *cam = platform_get_drvdata(pdev);
++
++	vb2_video_unregister_device(&cam->vdev);
++	v4l2_async_nf_unregister(&cam->notifier);
++	v4l2_async_nf_cleanup(&cam->notifier);
++	media_device_unregister(&cam->mdev);
++	v4l2_device_unregister(&cam->v4l2_dev);
++	v4l2_device_put(&cam->v4l2_dev);
++}
++
++static const struct of_device_id camsv_of_match[] = {
++	{ .compatible = "mediatek,mt6835-camsv" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, camsv_of_match);
++
++static struct platform_driver mtk_camsv_driver = {
++	.probe = camsv_probe,
++	.remove = camsv_remove,
++	.driver = {
++		.name = "mtk-isp6s-camsv",
++		.of_match_table = camsv_of_match,
++	},
++};
++
++static struct platform_driver * const mtk_isp6s_drivers[] = {
++	&mtk_isp6s_seninf_driver,
++	&mtk_camsv_driver,
++};
++
++static int __init mtk_isp6s_init(void)
++{
++	return platform_register_drivers(mtk_isp6s_drivers, ARRAY_SIZE(mtk_isp6s_drivers));
++}
++module_init(mtk_isp6s_init);
++
++static void __exit mtk_isp6s_exit(void)
++{
++	platform_unregister_drivers(mtk_isp6s_drivers, ARRAY_SIZE(mtk_isp6s_drivers));
++}
++module_exit(mtk_isp6s_exit);
++
++MODULE_DESCRIPTION("MediaTek MT6835 SENINF and CAMSV camera capture");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/media/platform/mediatek/isp6s/mtk-isp6s-seninf.c b/drivers/media/platform/mediatek/isp6s/mtk-isp6s-seninf.c
+new file mode 100755
+index 0000000..acb5e0e
+--- /dev/null
++++ b/drivers/media/platform/mediatek/isp6s/mtk-isp6s-seninf.c
+@@ -0,0 +1,362 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * MT6835 SENINF CSI-2 receiver.
++ *
++ * Structure based on the MT6983 SENINF driver by Venkat Yadlapati. Register
++ * names and the D-PHY settings follow the MT8188 SENINF driver that MediaTek
++ * posted, whose receiver has the same register layout.
++ *
++ * Copyright (C) 2026 Matt Cabrices
++ */
++
++#include <linux/bitfield.h>
++#include <linux/clk.h>
++#include <linux/delay.h>
++#include <linux/device.h>
++#include <linux/io.h>
++#include <linux/of.h>
++#include <linux/of_graph.h>
++#include <linux/of_platform.h>
++#include <linux/platform_device.h>
++#include <linux/pm_runtime.h>
++#include <media/mipi-csi2.h>
++
++#include "mtk-isp6s.h"
++
++#define SENINF_TOP_MUX			0x0010
++#define SENINF_TOP_MUX1_INPUT		GENMASK(3, 0)
++#define SENINF_TOP_PHY(p)		(0x0060 + (p) * 4)
++#define SENINF_TOP_DPHY_EN		BIT(0)
++#define SENINF_TOP_CPHY_EN		BIT(1)
++#define SENINF_TOP_SPLIT_MODE		GENMASK(9, 8)
++
++#define SENINF_CTRL(i)			(0x0200 + (i) * 0x1000)
++#define SENINF_EN			BIT(0)
++#define SENINF_CSI2_CTRL(i)		(0x0210 + (i) * 0x1000)
++#define SENINF_CSI2_ENABLE		BIT(0)
++#define SENINF_CSI2_RESET		BIT(4)
++
++#define SENINF_CSI2(i)			(0x0a00 + (i) * 0x1000)
++#define CSI2_EN				0x0000
++#define CSI2_OPT			0x0004
++#define CSI2_OPT_CPHY			BIT(0)
++#define CSI2_HDR			0x0008
++#define CSI2_RESYNC			0x0010
++#define CSI2_RESYNC_CYCLE_CNT_OPT	BIT(8)
++#define CSI2_DI0			0x0020
++#define CSI2_DI_DT			GENMASK(21, 16)
++#define CSI2_DI_DT_INTERLEAVE		BIT(4)
++#define CSI2_DI_VC_INTERLEAVE		BIT(0)
++#define CSI2_CH0			0x0060
++#define CSI2_DI0_ENABLE			BIT(8)
++#define CSI2_IRQ_STATUS			0x00c8
++#define CSI2_LAST_PACKET		0x00d4
++#define CSI2_PACKET_COUNT		0x00dc
++#define CSI2_DEBUG			0x00e0
++#define CSI2_DEBUG_PACKET_COUNT		BIT(17)
++
++#define SENINF_MUX1_CTRL		0x0d00
++#define SENINF_MUX1_ENABLE		BIT(0)
++#define SENINF_MUX1_RESET		GENMASK(2, 1)
++#define SENINF_MUX1_SOURCE		0x0d04
++#define SENINF_MUX_SOURCE		GENMASK(3, 0)
++#define SENINF_MUX_SOURCE_CSI2		8
++#define SENINF_MUX_PIX_MODE		GENMASK(9, 8)
++#define SENINF_MUX_2_PIXELS		1
++
++#define SENINF_CAMMUX_SOURCE(c)		(0x0400 + (c) / 4 * 4)
++#define SENINF_CAMMUX_SOURCE_SHIFT(c)	((c) % 4 * 8)
++#define SENINF_CAMMUX_EN		0x0410
++#define SENINF_CAMMUX_OPT(c)		(0x0420 + (c) * 4)
++#define SENINF_CAMMUX_CHECK(c)		(0x0500 + (c) * 0x10)
++#define SENINF_CAMMUX_PIX_MODE		GENMASK(1, 0)
++#define SENINF_CAMMUX_EXPECTED(c)	(0x0504 + (c) * 0x10)
++#define SENINF_CAMMUX_MEASURED(c)	(0x0508 + (c) * 0x10)
++
++/* Each port has two analog halves of three lanes and one digital D-PHY. */
++#define RX_PORT(p)			((p) * 0x4000)
++#define RX_HALF_B			0x1000
++#define RX_DPHY				0x2000
++
++#define RX_ANA0				0x0000
++#define RX_BG_CORE_EN			BIT(0)
++#define RX_BG_LPF_EN			BIT(1)
++#define RX_CLOCK_SEL			GENMASK(10, 8)
++#define RX_CLOCK_MODE			GENMASK(14, 12)
++#define RX_CLOCK_MODE_LANE2		BIT(14)
++#define RX_CPHY_EN			BIT(20)
++#define RX_ANA1				0x0004
++#define RX_LPRX_VTL			GENMASK(2, 0)
++#define RX_LPRX_VTH			GENMASK(6, 4)
++#define RX_VREF				GENMASK(11, 8)
++#define RX_EQ_DES_VREF			GENMASK(18, 16)
++#define RX_ANA2				0x0008
++#define RX_ALP_VTH			GENMASK(26, 24)
++#define RX_ALP_VTL			GENMASK(30, 28)
++#define RX_ANA3				0x000c
++#define RX_ANA4				0x0010
++/* Termination codes of two pins in each of RX_ANA2, RX_ANA3 and RX_ANA4. */
++#define RX_HSRT_P			GENMASK(4, 0)
++#define RX_HSRT_N			GENMASK(12, 8)
++#define RX_HSRT_DEFAULT			0x10
++#define RX_ANA5				0x0014
++#define RX_EQ_BW			GENMASK(1, 0)
++#define RX_EQ_IS			GENMASK(3, 2)
++#define RX_EQ_DG_EN			GENMASK(5, 4)
++#define RX_EQ_LATCH_EN			BIT(6)
++#define RX_EQ_SR0			GENMASK(11, 8)
++#define RX_EQ_SR1			GENMASK(15, 12)
++#define RX_ANA8				0x0020
++#define RX_EQ_OFFSET_CAL_EN		GENMASK(21, 16)
++#define RX_ANA9				0x0024
++#define RX_RESERVE			GENMASK(31, 16)
++#define RX_SETTING0			0x00f0
++#define RX_RST_MODE			GENMASK(17, 16)
++
++#define DPHY_LANE_ENABLE		0x0000
++#define DPHY_CLOCK0_ENABLE		BIT(0)
++#define DPHY_DATA_ENABLE		GENMASK(11, 8)
++#define DPHY_LANE_ROUTE			0x0004
++#define DPHY_ROUTE_MUX_ENABLE		BIT(31)
++#define DPHY_ROUTE_CLK0			GENMASK(2, 0)
++#define DPHY_ROUTE_D0			GENMASK(10, 8)
++#define DPHY_ROUTE_D1			GENMASK(14, 12)
++#define DPHY_ROUTE_D2			GENMASK(18, 16)
++#define DPHY_ROUTE_D3			GENMASK(22, 20)
++#define DPHY_CLOCK0_HS			0x0010
++#define DPHY_DATA_HS(lane)		(0x0020 + (lane) * 4)
++#define DPHY_PREPARE			GENMASK(7, 0)
++#define DPHY_TRAIL			GENMASK(15, 8)
++#define DPHY_SETTLE			GENMASK(23, 16)
++#define DPHY_TRAIL_EN			BIT(29)
++#define DPHY_TRAIL_MAX_RATE		1400000000ULL
++#define DPHY_MAX_RATE			2500000000ULL
++
++struct mtk_seninf {
++	struct device *dev;
++	void __iomem *base;
++	void __iomem *rx;
++	struct clk_bulk_data *clks;
++	int num_clks;
++};
++
++static void seninf_update(void __iomem *reg, u32 mask, u32 value)
++{
++	writel((readl(reg) & ~mask) | value, reg);
++}
++
++static void seninf_rx_power_off(void __iomem *rx)
++{
++	seninf_update(rx + RX_ANA8, RX_EQ_OFFSET_CAL_EN, 0);
++	seninf_update(rx + RX_ANA0, RX_BG_LPF_EN | RX_BG_CORE_EN, 0);
++}
++
++static void seninf_rx_setup(void __iomem *rx, bool clock_half)
++{
++	u32 hsrt = FIELD_PREP(RX_HSRT_P, RX_HSRT_DEFAULT) |
++		   FIELD_PREP(RX_HSRT_N, RX_HSRT_DEFAULT);
++
++	seninf_rx_power_off(rx);
++	fsleep(200);
++
++	seninf_update(rx + RX_ANA0, RX_CPHY_EN | RX_CLOCK_SEL | RX_CLOCK_MODE,
++		      RX_CLOCK_SEL | (clock_half ? RX_CLOCK_MODE_LANE2 : 0));
++	seninf_update(rx + RX_ANA1, RX_LPRX_VTL | RX_LPRX_VTH | RX_VREF | RX_EQ_DES_VREF,
++		      FIELD_PREP(RX_LPRX_VTL, 4) | FIELD_PREP(RX_LPRX_VTH, 4) |
++		      FIELD_PREP(RX_VREF, 8) | FIELD_PREP(RX_EQ_DES_VREF, 2));
++	seninf_update(rx + RX_ANA2, RX_ALP_VTH | RX_ALP_VTL | RX_HSRT_P | RX_HSRT_N,
++		      FIELD_PREP(RX_ALP_VTH, 4) | FIELD_PREP(RX_ALP_VTL, 4) | hsrt);
++	seninf_update(rx + RX_ANA3, RX_HSRT_P | RX_HSRT_N, hsrt);
++	seninf_update(rx + RX_ANA4, RX_HSRT_P | RX_HSRT_N, hsrt);
++	seninf_update(rx + RX_ANA5, RX_EQ_BW | RX_EQ_IS | RX_EQ_DG_EN | RX_EQ_LATCH_EN |
++		      RX_EQ_SR0 | RX_EQ_SR1,
++		      FIELD_PREP(RX_EQ_BW, 3) | FIELD_PREP(RX_EQ_IS, 1) | RX_EQ_DG_EN |
++		      RX_EQ_LATCH_EN | FIELD_PREP(RX_EQ_SR0, 1));
++	seninf_update(rx + RX_ANA9, RX_RESERVE, FIELD_PREP(RX_RESERVE, 0x3003));
++	seninf_update(rx + RX_SETTING0, RX_RST_MODE, FIELD_PREP(RX_RST_MODE, 2));
++
++	seninf_update(rx + RX_ANA0, RX_BG_CORE_EN, RX_BG_CORE_EN);
++	fsleep(30);
++	seninf_update(rx + RX_ANA0, RX_BG_LPF_EN, RX_BG_LPF_EN);
++	fsleep(10);
++	seninf_update(rx + RX_ANA8, RX_EQ_OFFSET_CAL_EN, RX_EQ_OFFSET_CAL_EN);
++	fsleep(200);
++}
++
++static void seninf_dphy_setup(void __iomem *rx, unsigned int lanes, u64 rate)
++{
++	void __iomem *dphy = rx + RX_DPHY;
++	unsigned int lane;
++	u32 hs;
++
++	hs = FIELD_PREP(DPHY_PREPARE, 2) | FIELD_PREP(DPHY_TRAIL, 0x34) |
++	     FIELD_PREP(DPHY_SETTLE, 0x10);
++	if (rate < DPHY_TRAIL_MAX_RATE)
++		hs |= DPHY_TRAIL_EN;
++	for (lane = 0; lane < 4; lane++)
++		writel(hs, dphy + DPHY_DATA_HS(lane));
++	seninf_update(dphy + DPHY_CLOCK0_HS, DPHY_SETTLE, FIELD_PREP(DPHY_SETTLE, 0x11));
++
++	seninf_rx_setup(rx, true);
++	seninf_rx_setup(rx + RX_HALF_B, false);
++
++	writel(DPHY_ROUTE_MUX_ENABLE | FIELD_PREP(DPHY_ROUTE_CLK0, 2) |
++	       FIELD_PREP(DPHY_ROUTE_D0, 1) | FIELD_PREP(DPHY_ROUTE_D1, 3) |
++	       FIELD_PREP(DPHY_ROUTE_D2, 0) | FIELD_PREP(DPHY_ROUTE_D3, 4),
++	       dphy + DPHY_LANE_ROUTE);
++	writel(DPHY_CLOCK0_ENABLE | FIELD_PREP(DPHY_DATA_ENABLE, GENMASK(lanes - 1, 0)),
++	       dphy + DPHY_LANE_ENABLE);
++}
++
++int mtk_seninf_start(struct mtk_seninf *seninf, unsigned int port, unsigned int lanes,
++		     unsigned int width, unsigned int height, unsigned int cammux,
++		     u64 link_freq)
++{
++	unsigned int input = port * 2, shift = SENINF_CAMMUX_SOURCE_SHIFT(cammux);
++	void __iomem *base = seninf->base;
++	void __iomem *csi = base + SENINF_CSI2(input);
++	u64 rate = link_freq * 2;
++	int ret;
++
++	if (port >= SENINF_NUM_PORTS || (lanes != 2 && lanes != 4) || !link_freq ||
++	    rate > DPHY_MAX_RATE)
++		return -EINVAL;
++
++	ret = pm_runtime_resume_and_get(seninf->dev);
++	if (ret < 0)
++		return ret;
++	ret = clk_bulk_prepare_enable(seninf->num_clks, seninf->clks);
++	if (ret) {
++		pm_runtime_put(seninf->dev);
++		return ret;
++	}
++
++	/* Every CAM_MUX output is on after a reset. */
++	writel(0, base + SENINF_CAMMUX_EN);
++
++	seninf_update(base + SENINF_CSI2_CTRL(input), SENINF_CSI2_RESET, SENINF_CSI2_RESET);
++	udelay(1);
++	seninf_update(base + SENINF_CSI2_CTRL(input), SENINF_CSI2_RESET, 0);
++	seninf_update(csi + CSI2_DEBUG, CSI2_DEBUG_PACKET_COUNT, CSI2_DEBUG_PACKET_COUNT);
++	seninf_update(csi + CSI2_RESYNC, CSI2_RESYNC_CYCLE_CNT_OPT, CSI2_RESYNC_CYCLE_CNT_OPT);
++	seninf_update(csi + CSI2_OPT, CSI2_OPT_CPHY, 0);
++	writel(GENMASK(lanes - 1, 0), csi + CSI2_EN);
++	writel(0, csi + CSI2_HDR);
++	writel(FIELD_PREP(CSI2_DI_DT, MIPI_CSI2_DT_RAW10) |
++	       CSI2_DI_DT_INTERLEAVE | CSI2_DI_VC_INTERLEAVE, csi + CSI2_DI0);
++	writel(CSI2_DI0_ENABLE, csi + CSI2_CH0);
++	seninf_update(base + SENINF_CSI2_CTRL(input), SENINF_CSI2_ENABLE, SENINF_CSI2_ENABLE);
++	seninf_update(base + SENINF_CTRL(input), SENINF_EN, SENINF_EN);
++	seninf_update(base + SENINF_TOP_PHY(port),
++		      SENINF_TOP_DPHY_EN | SENINF_TOP_CPHY_EN | SENINF_TOP_SPLIT_MODE,
++		      SENINF_TOP_DPHY_EN);
++	seninf_dphy_setup(seninf->rx + RX_PORT(port), lanes, rate);
++	writel(U32_MAX, csi + CSI2_IRQ_STATUS);
++
++	seninf_update(base + SENINF_TOP_MUX, SENINF_TOP_MUX1_INPUT,
++		      FIELD_PREP(SENINF_TOP_MUX1_INPUT, input));
++	seninf_update(base + SENINF_MUX1_SOURCE, SENINF_MUX_SOURCE | SENINF_MUX_PIX_MODE,
++		      FIELD_PREP(SENINF_MUX_SOURCE, SENINF_MUX_SOURCE_CSI2) |
++		      FIELD_PREP(SENINF_MUX_PIX_MODE, SENINF_MUX_2_PIXELS));
++	writel(SENINF_MUX1_ENABLE | SENINF_MUX1_RESET, base + SENINF_MUX1_CTRL);
++	udelay(1);
++	writel(SENINF_MUX1_ENABLE, base + SENINF_MUX1_CTRL);
++
++	/* Feed this CAM_MUX output from SENINF_MUX1. */
++	seninf_update(base + SENINF_CAMMUX_SOURCE(cammux), 0xf << shift, 0);
++	writel(0, base + SENINF_CAMMUX_OPT(cammux));
++	seninf_update(base + SENINF_CAMMUX_CHECK(cammux), SENINF_CAMMUX_PIX_MODE,
++		      FIELD_PREP(SENINF_CAMMUX_PIX_MODE, SENINF_MUX_2_PIXELS));
++	writel(height << 16 | width, base + SENINF_CAMMUX_EXPECTED(cammux));
++	writel(BIT(cammux), base + SENINF_CAMMUX_EN);
++	return 0;
++}
++
++void mtk_seninf_stop(struct mtk_seninf *seninf, unsigned int port, unsigned int cammux)
++{
++	unsigned int input = port * 2;
++	void __iomem *base = seninf->base;
++	void __iomem *csi = base + SENINF_CSI2(input);
++	void __iomem *rx = seninf->rx + RX_PORT(port);
++
++	dev_dbg(seninf->dev, "CSI%u: packets %08x, status %08x, last %08x, size %08x\n", port,
++		readl(csi + CSI2_PACKET_COUNT), readl(csi + CSI2_IRQ_STATUS),
++		readl(csi + CSI2_LAST_PACKET), readl(base + SENINF_CAMMUX_MEASURED(cammux)));
++
++	writel(0, base + SENINF_CAMMUX_EN);
++	writel(0, base + SENINF_MUX1_CTRL);
++	seninf_update(base + SENINF_CTRL(input), SENINF_EN, 0);
++	seninf_update(base + SENINF_CSI2_CTRL(input), SENINF_CSI2_ENABLE, 0);
++	writel(0, csi + CSI2_EN);
++	writel(0, rx + RX_DPHY + DPHY_LANE_ENABLE);
++	seninf_rx_power_off(rx);
++	seninf_rx_power_off(rx + RX_HALF_B);
++	clk_bulk_disable_unprepare(seninf->num_clks, seninf->clks);
++	pm_runtime_put(seninf->dev);
++}
++
++struct mtk_seninf *mtk_seninf_get(struct device *consumer)
++{
++	struct platform_device *pdev;
++	struct device_node *of_node;
++	struct mtk_seninf *seninf;
++
++	of_node = of_graph_get_remote_node(consumer->of_node, 0, 0);
++	if (!of_node)
++		return ERR_PTR(-ENODEV);
++	pdev = of_find_device_by_node(of_node);
++	of_node_put(of_node);
++	if (!pdev)
++		return ERR_PTR(-EPROBE_DEFER);
++
++	seninf = platform_get_drvdata(pdev);
++	if (!seninf || !device_link_add(consumer, &pdev->dev, DL_FLAG_AUTOREMOVE_CONSUMER))
++		seninf = ERR_PTR(-EPROBE_DEFER);
++	put_device(&pdev->dev);
++	return seninf;
++}
++
++struct device *mtk_seninf_dev(struct mtk_seninf *seninf)
++{
++	return seninf->dev;
++}
++
++static int mtk_seninf_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct mtk_seninf *seninf;
++	int ret;
++
++	seninf = devm_kzalloc(dev, sizeof(*seninf), GFP_KERNEL);
++	if (!seninf)
++		return -ENOMEM;
++	seninf->dev = dev;
++	seninf->base = devm_platform_ioremap_resource_byname(pdev, "seninf");
++	if (IS_ERR(seninf->base))
++		return PTR_ERR(seninf->base);
++	seninf->rx = devm_platform_ioremap_resource_byname(pdev, "rx");
++	if (IS_ERR(seninf->rx))
++		return PTR_ERR(seninf->rx);
++	seninf->num_clks = devm_clk_bulk_get_all(dev, &seninf->clks);
++	if (seninf->num_clks < 0)
++		return dev_err_probe(dev, seninf->num_clks, "failed to get clocks\n");
++	ret = devm_pm_runtime_enable(dev);
++	if (ret)
++		return ret;
++	platform_set_drvdata(pdev, seninf);
++	return 0;
++}
++
++static const struct of_device_id mtk_seninf_of_match[] = {
++	{ .compatible = "mediatek,mt6835-seninf" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, mtk_seninf_of_match);
++
++struct platform_driver mtk_isp6s_seninf_driver = {
++	.probe = mtk_seninf_probe,
++	.driver = {
++		.name = "mtk-isp6s-seninf",
++		.of_match_table = mtk_seninf_of_match,
++	},
++};
+diff --git a/drivers/media/platform/mediatek/isp6s/mtk-isp6s.h b/drivers/media/platform/mediatek/isp6s/mtk-isp6s.h
+new file mode 100755
+index 0000000..3be5851
+--- /dev/null
++++ b/drivers/media/platform/mediatek/isp6s/mtk-isp6s.h
+@@ -0,0 +1,22 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef __MTK_ISP6S_H__
++#define __MTK_ISP6S_H__
++
++#include <linux/types.h>
++
++struct device;
++struct mtk_seninf;
++struct platform_driver;
++
++#define SENINF_NUM_PORTS 3
++
++extern struct platform_driver mtk_isp6s_seninf_driver;
++
++struct mtk_seninf *mtk_seninf_get(struct device *consumer);
++struct device *mtk_seninf_dev(struct mtk_seninf *seninf);
++int mtk_seninf_start(struct mtk_seninf *seninf, unsigned int port, unsigned int lanes,
++		     unsigned int width, unsigned int height, unsigned int cammux,
++		     u64 link_freq);
++void mtk_seninf_stop(struct mtk_seninf *seninf, unsigned int port, unsigned int cammux);
++
++#endif
+diff --git a/drivers/memory/mtk-smi.c b/drivers/memory/mtk-smi.c
+index 6f5d3ac..fa0329c 100644
+--- a/drivers/memory/mtk-smi.c
++++ b/drivers/memory/mtk-smi.c
+@@ -288,6 +288,7 @@ static const u8 mtk_smi_larb_mt6835_ostd[][SMI_LARB_PORT_NR_MAX] = {
+ 	[1] = {0x2, 0x24, 0x8, 0x1, 0x26,},	/* display */
+ 	[2] = {0x2, 0x4, 0x4, 0x1,},		/* MDP */
+ 	[4] = {},				/* video decoder: reset values */
++	[13] = {},				/* camera: reset values */
+ };
+ 
+ static const u8 mtk_smi_larb_mt6893_ostd[][SMI_LARB_PORT_NR_MAX] = {
+@@ -833,6 +834,11 @@ static const struct mtk_smi_common_plat mtk_smi_common_mt6835 = {
+ 	.init     = mtk_smi_common_mt8195_init,
+ };
+ 
++static const struct mtk_smi_common_plat mtk_smi_sub_common_mt6835 = {
++	.type     = MTK_SMI_GEN2_SUB_COMM,
++	.has_gals = true,
++};
++
+ static const struct mtk_smi_common_plat mtk_smi_common_mt6893 = {
+ 	.type     = MTK_SMI_GEN2,
+ 	.has_gals = true,
+@@ -914,6 +920,7 @@ static const struct of_device_id mtk_smi_common_of_ids[] = {
+ 	{.compatible = "mediatek,mt6779-smi-common", .data = &mtk_smi_common_mt6779},
+ 	{.compatible = "mediatek,mt6795-smi-common", .data = &mtk_smi_common_mt6795},
+ 	{.compatible = "mediatek,mt6835-smi-common", .data = &mtk_smi_common_mt6835},
++	{.compatible = "mediatek,mt6835-smi-sub-common", .data = &mtk_smi_sub_common_mt6835},
+ 	{.compatible = "mediatek,mt6893-smi-common", .data = &mtk_smi_common_mt6893},
+ 	{.compatible = "mediatek,mt8167-smi-common", .data = &mtk_smi_common_gen2},
+ 	{.compatible = "mediatek,mt8173-smi-common", .data = &mtk_smi_common_gen2},
+diff --git a/include/dt-bindings/clock/mediatek,mt6835-clock.h b/include/dt-bindings/clock/mediatek,mt6835-clock.h
+index b233901..75ec94c 100644
+--- a/include/dt-bindings/clock/mediatek,mt6835-clock.h
++++ b/include/dt-bindings/clock/mediatek,mt6835-clock.h
+@@ -380,4 +380,16 @@
+ #define CLK_VDEC_ACTIVE			2
+ #define CLK_VDEC_ENG			3
+ 
++/* CAMSYS_MAIN */
++#define CLK_CAM_LARB13			0
++#define CLK_CAM_LARB14			1
++#define CLK_CAM_CAM			2
++#define CLK_CAM_CAMTG			3
++#define CLK_CAM_SENINF			4
++#define CLK_CAM_CAMSV1			5
++#define CLK_CAM_CAMSV2			6
++#define CLK_CAM_CAMSV3			7
++#define CLK_CAM_FAKE_ENG		8
++#define CLK_CAM_CAM2MM_GALS		9
++
+ #endif /* _DT_BINDINGS_CLOCK_MEDIATEK_MT6835_H */

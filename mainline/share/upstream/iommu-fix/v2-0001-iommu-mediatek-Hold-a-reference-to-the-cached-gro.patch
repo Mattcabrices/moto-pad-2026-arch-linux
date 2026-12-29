@@ -1,4 +1,4 @@
-From da5b371657f73ea71f58eb8ea4cca068ebbc37b3 Mon Sep 17 00:00:00 2001
+From 834985edbe18a306b66dbb53a000b429b38f36d7 Mon Sep 17 00:00:00 2001
 From: Matt Cabrices <mattcabrices@gmail.com>
 Date: Sat, 26 Dec 2026 23:10:37 -0500
 Subject: [PATCH v2 1/4] iommu/mediatek: Hold a reference to the cached groups
@@ -34,25 +34,23 @@ Fixes: 0df4fabe208d ("iommu/mediatek: Add mt8173 IOMMU driver")
 Cc: stable@vger.kernel.org
 Cc: Haipeng Lin <jimmie.lin@gmail.com>
 ---
- drivers/iommu/mtk_iommu.c | 13 ++++++++++++-
- 1 file changed, 12 insertions(+), 1 deletion(-)
+ drivers/iommu/mtk_iommu.c | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
-index 0e039593e..e369e6519 100644
+index 0e039593e..1ceda2017 100644
 --- a/drivers/iommu/mtk_iommu.c
 +++ b/drivers/iommu/mtk_iommu.c
-@@ -990,8 +990,9 @@ static struct iommu_group *mtk_iommu_device_group(struct device *dev)
- 	group = data->m4u_group[groupid];
+@@ -991,7 +991,7 @@ static struct iommu_group *mtk_iommu_device_group(struct device *dev)
  	if (!group) {
  		group = iommu_group_alloc();
-+		/* m4u_group keeps a reference of its own: the devices may go and come back */
  		if (!IS_ERR(group))
 -			data->m4u_group[groupid] = group;
 +			data->m4u_group[groupid] = iommu_group_ref_get(group);
  	} else {
  		iommu_group_ref_get(group);
  	}
-@@ -999,6 +1000,14 @@ static struct iommu_group *mtk_iommu_device_group(struct device *dev)
+@@ -999,6 +999,14 @@ static struct iommu_group *mtk_iommu_device_group(struct device *dev)
  	return group;
  }
  
@@ -67,7 +65,7 @@ index 0e039593e..e369e6519 100644
  static int mtk_iommu_of_xlate(struct device *dev,
  			      const struct of_phandle_args *args)
  {
-@@ -1450,6 +1459,7 @@ static int mtk_iommu_probe(struct platform_device *pdev)
+@@ -1450,6 +1458,7 @@ out_sysfs_remove:
  	iommu_device_sysfs_remove(&data->iommu);
  out_list_del:
  	list_del(&data->list);
@@ -75,7 +73,7 @@ index 0e039593e..e369e6519 100644
  	if (MTK_IOMMU_IS_TYPE(data->plat_data, MTK_IOMMU_TYPE_MM)) {
  		device_link_remove(data->smicomm_dev, dev);
  
-@@ -1471,6 +1481,7 @@ static void mtk_iommu_remove(struct platform_device *pdev)
+@@ -1471,6 +1480,7 @@ static void mtk_iommu_remove(struct platform_device *pdev)
  	iommu_device_unregister(&data->iommu);
  
  	list_del(&data->list);
