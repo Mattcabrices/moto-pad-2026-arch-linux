@@ -4,7 +4,8 @@ I run Arch Linux ARM on the **Motorola Moto Pad 2026** (XT2575-4,
 `sycamore_row_5G`, MediaTek Dimensity 6300 / MT6835, Mali-G57 MC2). The current
 system runs **mainline Linux 7.4**, building on
 [jimmielin's tablet port](https://github.com/jimmielin/xt2575-mainline-linux).
-My work here includes a hardware video decoder and the earlier Android-vendor-kernel
+My work here includes a hardware video decoder, draft camera drivers, kernel fixes
+sent to the Linux mailing lists, and the earlier Android-vendor-kernel
 desktop, with its build scripts, driver bridges and device research.
 
 By **Matt Cabrices**, built with Claude Code (Anthropic), starting November 2026.
@@ -20,6 +21,8 @@ not an accepted upstream driver.
 | Base system | Mainline Linux 7.4 on jimmielin's port; Bluetooth uses that port's driver. USB-C charging works at 5 V, drawing up to 3 A from the charger; the battery has taken up to about 1.4 A in tests. Faster 9 V charging is missing because USB Power Delivery is not available yet. |
 | Hardware video | H.264, HEVC and VP9 through V4L2 in mpv and Firefox; 8-bit video up to 2560×1440. No AV1, 4K, 10-bit, encoding or protected video. |
 | Decoder checks | 1080p H.264/HEVC/VP9 compared frame by frame with software; four concurrent videos, seeking, stream size changes, reloads and five sleep cycles. V4L2 streaming compliance: 55/55 for each of the three codecs. A separate one-hour run completed 1,231 videos with three decoders and no error. |
+| Cameras | [Draft drivers](mainline/share/camera/README.md) for the rear (8 MP) and front (5 MP) camera, based on work by Venkat Yadlapati, BayLibre and MediaTek: complete raw pictures at 30 frames/s. No autofocus, picture processing or camera app yet. |
+| Sent to the Linux kernel lists | Five patches, all waiting for review: a MediaTek IOMMU use-after-free (tested by Haipeng Lin), three Bluetooth L2CAP bugs, and USB-C charging current that keeps changing. [Details and drafts](mainline/share/upstream/README.md). |
 | Still open | Long sleep and other tablet variants are untested. Conformance streams expose unsupported formats and some incorrect-output cases; the detailed results and limits are documented below. |
 
 [Mainline build instructions, test results and known failures](mainline/video-decode/README.md) ·
@@ -51,8 +54,7 @@ has only been tested on the XT2575-4.
 | USB | Network gadget (SSH over USB) |
 | Web server | Caddy + Node (Express) + SQLite + React starter site on port 80; Cloudflare Tunnel (`cloudflared`) to publish it without port forwarding; Codex CLI. See [Web server](#web-server) |
 | Extras | Screen off with the power button (hold 4 s to power off) and after 5 minutes idle (`config/screen/`). On-screen keyboard (squeekboard) in the GPU desktop, Xwayland for X11 apps, Claude Code. Arch boot logo (`config/logo/`) |
-| Partly | Camera: on mainline, [draft drivers](mainline/share/camera/) deliver raw pictures from both cameras; no camera app yet |
-| Not working | Modem. Hardware video decoding for HEVC in Chromium, and for VP9/AV1 in Firefox |
+| Not working | Camera, modem. Hardware video decoding for HEVC in Chromium, and for VP9/AV1 in Firefox |
 
 [Vendor-kernel desktop screenshot](shots/labwc-xfce4.png) ·
 [GPU/browser screenshots](shots/) · [Numbered build scripts](scripts/)
