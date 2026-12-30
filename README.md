@@ -1,12 +1,19 @@
 # Arch Linux on the Moto Pad 2026 (Lenovo Idea Tab)
 
-I run Arch Linux ARM on the **Motorola Moto Pad 2026** (XT2575-4,
-`sycamore_row_5G`, MediaTek Dimensity 6300 / MT6835, Mali-G57 MC2). The current
-system runs **mainline Linux 7.4**, building on
-[jimmielin's tablet port](https://github.com/jimmielin/xt2575-mainline-linux).
-My work here includes a hardware video decoder, draft camera drivers, kernel fixes
-sent to the Linux mailing lists, and the earlier Android-vendor-kernel
-desktop, with its build scripts, driver bridges and device research.
+Arch Linux ARM running natively on the **Motorola Moto Pad 2026** (XT2575-4,
+`sycamore_row_5G`, MediaTek Dimensity 6300 / MT6835, Mali-G57 MC2), in two stages:
+
+1. **Arch on the Android kernel (November 2026).** Arch boots directly from the
+   tablet's internal storage in place of Android, not in a container or virtual
+   machine. I rebuilt the Android 5.15 kernel so that the stock drivers still load,
+   and connected them to a normal Linux desktop: GPU rendering, Firefox and Chromium
+   with WebGL, hardware video, Wi-Fi, Bluetooth and sound.
+   [What works and how](#earlier-vendor-kernel-setup).
+2. **Mainline Linux 7.4 (since December 2026).** The tablet now runs
+   [jimmielin's mainline port](https://github.com/jimmielin/xt2575-mainline-linux),
+   which lists the first stage as earlier work on this device. On top of it, I work on
+   a hardware video decoder, draft camera drivers and kernel fixes sent to the Linux
+   mailing lists. [Current status](#current-mainline-status--experimental).
 
 By **Matt Cabrices**, built with Claude Code (Anthropic), starting November 2026.
 
